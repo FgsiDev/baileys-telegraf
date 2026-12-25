@@ -1,20 +1,13 @@
 /**
  * Tipe (JSDoc) — nama & bentuknya meniru Baileys 1:1, isinya Telegram.
+ * Config adapter cuma token + allowedUpdates, tidak ada yang lain.
  * @typedef {Object} UserFacingSocketConfig
- * @property {Array} [adapters] mis. [telegraf] / [telegraf({ token })] / ['telegraf']
+ * @property {Array} [adapters] mis. [telegrafB] / [telegraf({ token })]
  * @property {string} [token] token bot dari @BotFather
- * @property {Array<string|number>} [ownerIds]
- * @property {boolean} [public]
- * @property {boolean} [anonymousAdminOwner]
- * @property {Array} [commands] daftar slash command
- * @property {Array} [plugins] plugin {command, settings:{owner}} buat slash command
- * @property {string} [platformText]
- * @property {Object} [logger]
- * @property {Object} [bot] instance Telegraf siap pakai (buat test / custom)
- * @property {Function} [Telegraf] class Telegraf (buat test / custom)
+ * @property {Array<string>} [allowedUpdates] diteruskan ke bot.launch()
  *
  * @typedef {Object} WAMessageKey
- * @property {string} remoteJid  'tg:<chat_id>' atau 'tg:<chat_id>:<thread_id>'
+ * @property {string} remoteJid  '<chat_id>@g.us' (grup) / '<chat_id>@telegram' (pribadi)
  * @property {string} id
  * @property {boolean} fromMe
  * @property {string} [participant] '<user_id>@telegram'

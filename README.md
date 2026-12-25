@@ -31,10 +31,13 @@ Adapter dibuat sebagai instance dulu, lalu dihubungkan ke
 ```js
 import makeWASocket, { TelegrafAdapter } from 'baileys-telegraf'
 
+// Config cuma token + allowedUpdates. Tanpa owner, tanpa prefix,
+// tanpa public/commands/plugins/platformText — opsi lain dibuang.
 const telegrafB = new TelegrafAdapter({
-	token: process.env.TELEGRAM_BOT_TOKEN,
-	ownerIds: [123456789],
-	public: true
+	token: process.env.TELEGRAM_BOT_TOKEN
+	// allowedUpdates: ['message', 'callback_query'] // opsional,
+	// default: message, edited_message, callback_query,
+	// my_chat_member, message_reaction
 })
 const conn = makeWASocket({ adapters: [telegrafB] })
 
@@ -48,9 +51,11 @@ conn.ev.on('messages.upsert', async ({ messages }) => {
 	// m.message.extendedTextMessage.text, quoted di
 	// m.message.*.contextInfo.quotedMessage, m.pushName,
 	// m.messageTimestamp. Metadata platform nempel di m.key
-	// (platform/threadId/isAnonymousAdmin/isOwner), jadi
-	// serialize/simple.js lama jalan tanpa konfigurasi platform.
-	if (m.command === 'menu') await m.reply('*Menu*\n- .menu')
+	// (platform/threadId/isAnonymousAdmin), jadi serialize/simple.js
+	// lama jalan tanpa konfigurasi platform. Prefix/command/owner
+	// diparsing di handler/simple.js, bukan di adapter — m tidak
+	// punya m.prefix/m.command/m.isOwner.
+	if (m.body === '/menu' || m.body === '.menu') await m.reply('*Menu*\n- .menu')
 })
 
 await conn.launch()
@@ -91,13 +96,12 @@ bot bisa baca semua pesan grup.
   `updateProfileName/Status`, `fetchStatus`, `onWhatsApp`/`onTelegram`
 - `conn.downloadMediaMessage(m)`, `m.download()`, `m.quoted.download()`
   (selalu function, `null` kalau bukan media)
-- Slash command: kasih `commands`/`plugins` di config, didaftarkan
-  otomatis via `setMyCommands` (owner cuma di chat pribadi owner,
-  menyusut sendiri kalau `BOT_COMMANDS_TOO_MUCH`)
-- `platformText`: `/start` + `/platform` + bot/member baru masuk grup
-  dibalas teks + tombol pop-up
-- Admin anonim grup dikenali (`m.isAnonymousAdmin`, bukan bot,
-  bukan owner kecuali `anonymousAdminOwner: true`)
+- Admin anonim grup dikenali (`m.isAnonymousAdmin`, `m.isAdmin`,
+  bukan bot) — soal owner tetap urusan handler
+- Tidak ada config selain `token` + `allowedUpdates`: tidak ada
+  owner, prefix, public, commands/plugins (slash command tidak
+  didaftarkan adapter), platformText, atau logger. Pesan dan
+  callback tombol diteruskan apa adanya ke `messages.upsert`
 
 Method WhatsApp yang tidak ada padanannya di Bot API (pairing/QR,
 app-state, newsletter, panggilan, add member grup, media WA

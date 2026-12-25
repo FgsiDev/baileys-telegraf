@@ -2,8 +2,8 @@ import { makeChatsSocket } from './chats.js'
 import { parseTgChat, tgRemoteJid, threadExtra } from '../WABinary/jid-utils.js'
 
 // makeGroupsSocket — sama kayak Baileys src/Socket/groups.ts.
-export const makeGroupsSocket = config => {
-	const sock = makeChatsSocket(config)
+export const makeGroupsSocket = (config, onBot) => {
+	const sock = makeChatsSocket(config, onBot)
 	const tg = () => {
 		if (!sock.telegram) throw new Error('Telegram belum launch')
 		return sock.telegram

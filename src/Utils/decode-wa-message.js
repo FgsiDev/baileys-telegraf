@@ -30,7 +30,7 @@ export const mediaOf = msg => {
 const bodyOf = msg => msg?.text || msg?.caption || ''
 
 export const serializeTelegramMessage = (msg, ctx = {}) => {
-	const { config = {}, downloadFile, reply } = ctx
+	const { downloadFile, reply } = ctx
 	const chat = msg.chat || {}
 	const isGroup = ['group', 'supergroup'].includes(chat.type)
 	const threadId = msg.message_thread_id || undefined
@@ -39,26 +39,9 @@ export const serializeTelegramMessage = (msg, ctx = {}) => {
 	const isAnonymousAdmin = isGroup && !!msg.sender_chat && String(msg.sender_chat.id) === String(chat.id)
 	const senderId = isAnonymousAdmin ? chat.id : msg.from?.id ?? chat.id
 	const sender = `${senderId}@telegram`
-	const ownerIds = new Set((config.ownerIds || []).map(String))
-	const isOwner = ownerIds.has(String(msg.from?.id)) || (isAnonymousAdmin && config.anonymousAdminOwner === true)
 	const media = mediaOf(msg)
 	// Slash grup datang '/menu@NamaBot': raw WA-nya dibersihkan sekalian
 	const body = bodyOf(msg).replace(/^(\/[a-zA-Z0-9_]+)@[A-Za-z0-9_]+/, '$1')
-	const prefixes = config.prefixes || ['.', '!', '#', '/', '+']
-	let prefix = ''
-	let command = ''
-	let args = []
-	const clean = body
-	for (const p of prefixes) {
-		if (clean.startsWith(p) && clean.length > p.length) {
-			prefix = p
-			const rest = clean.slice(p.length).trim()
-			const split = rest.split(/\s+/)
-			command = (split[0] || '').toLowerCase()
-			args = split.slice(1)
-			break
-		}
-	}
 	const type = media?.type || (msg.location ? 'locationMessage' : msg.contact ? 'contactMessage' : msg.poll ? 'pollCreationMessage' : 'conversation')
 	const inner = media
 		? { caption: msg.caption || '', mimetype: media.mimetype, fileName: media.fileName, fileLength: media.fileLength, seconds: media.seconds, width: media.width, height: media.height, url: media.fileId }
@@ -112,7 +95,7 @@ export const serializeTelegramMessage = (msg, ctx = {}) => {
 		// Metadata platform nempel di key: serialize lama menyalin key
 		// apa adanya, jadi handler tetap bisa baca m.key.platform dll
 		// tanpa serialize-nya diubah.
-		key: { remoteJid, id: String(msg.message_id || ''), fromMe: false, participant: sender, platform: 'telegram', chatId: String(chat.id), isAnonymousAdmin, isOwner, isPublicChat: config.public === true, ...(threadId ? { threadId, message_thread_id: threadId } : {}) },
+		key: { remoteJid, id: String(msg.message_id || ''), fromMe: false, participant: sender, platform: 'telegram', chatId: String(chat.id), isAnonymousAdmin, ...(threadId ? { threadId, message_thread_id: threadId } : {}) },
 		messageTimestamp: msg.date || Math.floor(Date.now() / 1000),
 		pushName: isAnonymousAdmin ? msg.sender_chat?.title || chat.title || 'Admin grup' : [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || msg.from?.username || '',
 		message,
@@ -135,8 +118,6 @@ export const serializeTelegramMessage = (msg, ctx = {}) => {
 		fromMe: false,
 		isAnonymousAdmin,
 		isAdmin: isAnonymousAdmin,
-		isOwner,
-		isPublicChat: config.public === true,
 		isBot: !isAnonymousAdmin && !!msg.from?.is_bot,
 		pushname: '',
 		timesTamp: msg.date || Math.floor(Date.now() / 1000),
@@ -149,20 +130,13 @@ export const serializeTelegramMessage = (msg, ctx = {}) => {
 		body,
 		quoted,
 		isQuoted: !!quoted,
-		prefix,
-		command,
-		cmd: prefix + command,
-		args,
-		text: args.join(' '),
 		urls: body.match(/https?:\/\/\S+/g) || [],
 		raw: msg,
 		platform: 'telegram',
 		download: async () => (media && downloadFile ? downloadFile(media.fileId) : null)
 	}
 	m.pushname = m.pushName
-	m.textV1 = m.text
 	m.bodyV1 = body
-	m.textV2 = m.text
 	m.bodyV2 = body
 	if (reply) m.reply = content => reply(remoteJid, content, { quoted: m })
 	return m

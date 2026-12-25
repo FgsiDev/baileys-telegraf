@@ -6,8 +6,8 @@ import { chunk } from '../Utils/generics.js'
 
 // makeMessagesSocket — sendMessage / relayMessage sama kayak Baileys
 // src/Socket/messages-send.ts, isinya diterjemahkan ke Bot API Telegram.
-export const makeMessagesSocket = config => {
-	const sock = makeGroupsSocket(config)
+export const makeMessagesSocket = (config, onBot) => {
+	const sock = makeGroupsSocket(config, onBot)
 	const tg = () => {
 		if (!sock.telegram) throw new Error('Telegram belum launch')
 		return sock.telegram

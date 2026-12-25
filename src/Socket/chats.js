@@ -3,8 +3,8 @@ import { parseTgChat } from '../WABinary/jid-utils.js'
 import { unsupported } from '../Utils/generics.js'
 
 // makeChatsSocket — sama kayak Baileys src/Socket/chats.ts.
-export const makeChatsSocket = config => {
-	const sock = makeSocket(config)
+export const makeChatsSocket = (config, onBot) => {
+	const sock = makeSocket(config, onBot)
 	const tg = () => {
 		if (!sock.telegram) throw new Error('Telegram belum launch')
 		return sock.telegram

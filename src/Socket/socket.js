@@ -4,10 +4,9 @@ import { parseTgChat, threadExtra } from '../WABinary/jid-utils.js'
 
 // makeSocket — layer paling bawah, sama kayak Baileys src/Socket/socket.ts.
 // Isinya: ev, user, connection, launch/stop, presence, profile, query.
-export const makeSocket = config => {
+export const makeSocket = (config, onBot) => {
 	const ev = makeEventBuffer()
-	const logger = config.logger || console
-	let bot = config.bot || null
+	let bot = null
 	let me = null
 	let launched = false
 	const topicNames = new Map()
@@ -25,11 +24,11 @@ export const makeSocket = config => {
 	const launch = async () => {
 		if (launched) return bot
 		if (!bot) {
-			const Telegraf = config.Telegraf || (await import('telegraf')).Telegraf
-			if (!config.token) throw new Error('token kosong: isi config.token / telegraf({ token })')
+			if (!config.token) throw new Error('token kosong: new TelegrafAdapter({ token })')
+			const { Telegraf } = await import('telegraf')
 			bot = new Telegraf(config.token)
 		}
-		if (config.onBot) config.onBot(bot, sock)
+		if (onBot) onBot(bot, sock)
 		me = await telegram().getMe().catch(() => null)
 		if (me) {
 			sock.user = { id: `${me.id}@telegram`, name: me.first_name, username: me.username }
@@ -41,7 +40,7 @@ export const makeSocket = config => {
 		if (p?.catch) p.catch(e => ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: e } }))
 		launched = true
 		ev.emit('connection.update', { connection: 'open' })
-		logger.info?.(`Telegram connected: @${me?.username || 'bot'}`)
+		console.info(`Telegram connected: @${me?.username || 'bot'}`)
 		return bot
 	}
 	const end = async () => {
