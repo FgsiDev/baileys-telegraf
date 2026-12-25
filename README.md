@@ -42,10 +42,13 @@ npm install github:FgsiDev/baileys-telegraf
 import makeWASocket, { TelegrafAdapter } from 'baileys-telegraf'
 
 // Repo ini tersendiri, pisah dari Baileys WhatsApp: adapter tidak
-// wajib, token langsung bisa. Config cuma token + allowedUpdates.
-const conn = makeWASocket({ token: process.env.BOT_TOKEN })
+// wajib, token langsung bisa. Config cuma token + allowedUpdates +
+// dropPendingUpdates. dropPendingUpdates: true = update lama yang
+// belum ke-confirm dibuang pas launch, jadi pesan/perintah lama
+// tidak ke-replay tiap bot restart (default false).
+const conn = makeWASocket({ token: process.env.BOT_TOKEN, dropPendingUpdates: true })
 // atau pakai instance adapter:
-// const telegrafB = new TelegrafAdapter({ token: process.env.BOT_TOKEN })
+// const telegrafB = new TelegrafAdapter({ token: process.env.BOT_TOKEN, dropPendingUpdates: true })
 // const conn = makeWASocket({ adapters: [telegrafB] })
 
 conn.ev.on('connection.update', ({ connection }) => console.log(connection))

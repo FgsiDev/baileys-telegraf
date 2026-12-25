@@ -1,10 +1,11 @@
 /**
  * Bentuknya meniru WhiskeySockets/Baileys. Config cuma token +
- * allowedUpdates.
+ * allowedUpdates + dropPendingUpdates.
  * @typedef {Object} UserFacingSocketConfig
  * @property {Array} [adapters]
  * @property {string} [token]
  * @property {Array<string>} [allowedUpdates]
+ * @property {boolean} [dropPendingUpdates] true = buang update lama pas launch
  *
  * @typedef {Object} WAMessageKey
  * @property {string} remoteJid '<chat_id>@g.us' / '<chat_id>@telegram'

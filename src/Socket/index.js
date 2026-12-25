@@ -8,17 +8,18 @@ import { makeMessagesRecvSocket } from './messages-recv.js'
 // atau pakai instance adapter:
 //   const telegrafB = new TelegrafAdapter({ token })
 //   const conn = makeWASocket({ adapters: [telegrafB] })
-// Config cuma token + allowedUpdates; opsi lain dibuang.
+// Config cuma token + allowedUpdates + dropPendingUpdates; opsi lain dibuang.
 const makeWASocket = (config = {}) => {
 	const adapters = config.adapters || []
 	if (!adapters.length && !config.token) {
 		throw new Error('token kosong: makeWASocket({ token }) atau adapters: [telegrafB]')
 	}
 	let newConfig = { ...DEFAULT_CONNECTION_CONFIG }
-	// token/allowedUpdates boleh juga di makeWASocket langsung,
+	// token/allowedUpdates/dropPendingUpdates boleh juga di makeWASocket langsung,
 	// adapter yang menang kalau dua-duanya diisi.
 	if (config.token !== undefined) newConfig.token = config.token
 	if (config.allowedUpdates !== undefined) newConfig.allowedUpdates = config.allowedUpdates
+	if (config.dropPendingUpdates !== undefined) newConfig.dropPendingUpdates = config.dropPendingUpdates === true
 	for (const adapter of adapters) {
 		if (adapter === 'telegraf') {
 			newConfig = { ...newConfig, platform: 'telegram' }

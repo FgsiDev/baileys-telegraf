@@ -41,11 +41,13 @@ export class Telegraf {
 	return { ...mod, tmp }
 }
 
-test('config cuma token + allowedUpdates, opsi lain dibuang', () => {
-	assert.deepEqual(Object.keys(DEFAULT_CONNECTION_CONFIG).sort(), ['allowedUpdates', 'token'])
+test('config cuma token + allowedUpdates + dropPendingUpdates, opsi lain dibuang', () => {
+	assert.deepEqual(Object.keys(DEFAULT_CONNECTION_CONFIG).sort(), ['allowedUpdates', 'dropPendingUpdates', 'token'])
+	assert.equal(DEFAULT_CONNECTION_CONFIG.dropPendingUpdates, false)
 	const a = new TelegrafAdapter({
 		token: 'x',
 		allowedUpdates: ['message'],
+		dropPendingUpdates: true,
 		ownerIds: [999],
 		public: true,
 		prefixes: ['.'],
@@ -57,17 +59,22 @@ test('config cuma token + allowedUpdates, opsi lain dibuang', () => {
 		bot: {},
 		Telegraf: class {}
 	})
-	assert.deepEqual(a.options, { token: 'x', allowedUpdates: ['message'] })
+	assert.deepEqual(a.options, { token: 'x', allowedUpdates: ['message'], dropPendingUpdates: true })
 	assert.deepEqual(a.apply({ ownerIds: [1], public: true, prefixes: ['!'] }), {
 		platform: 'telegram',
 		token: 'x',
-		allowedUpdates: ['message']
+		allowedUpdates: ['message'],
+		dropPendingUpdates: true
 	})
+	// dropPendingUpdates dari config makeWASocket ikut kalau adapter tidak isi;
+	// adapter yang menang kalau dua-duanya diisi
+	assert.equal(new TelegrafAdapter({ token: 'x' }).apply({ dropPendingUpdates: true }).dropPendingUpdates, true)
+	assert.equal(new TelegrafAdapter({ token: 'x', dropPendingUpdates: false }).apply({ dropPendingUpdates: true }).dropPendingUpdates, false)
 })
 
 test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async () => {
 	const { default: makeSocket, TelegrafAdapter: Adapter } = await loadWithStub()
-	const telegrafB = new Adapter({ token: 'x', allowedUpdates: ['message', 'callback_query'], ownerIds: [999], prefixes: ['.'] })
+	const telegrafB = new Adapter({ token: 'x', allowedUpdates: ['message', 'callback_query'], dropPendingUpdates: true, ownerIds: [999], prefixes: ['.'] })
 	const conn = makeSocket({ adapters: [telegrafB], ownerIds: [999], public: true })
 	const seen = []
 	conn.ev.on('messages.upsert', ({ messages }) => seen.push(messages[0]))
@@ -75,7 +82,7 @@ test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async ()
 	await conn.launch()
 	const bot = globalThis.__telegrafStub
 	assert.equal(bot.token, 'x')
-	assert.deepEqual(bot.launchOpts, { allowedUpdates: ['message', 'callback_query'] })
+	assert.deepEqual(bot.launchOpts, { allowedUpdates: ['message', 'callback_query'], dropPendingUpdates: true })
 	assert.equal(conn.user.id, '1@telegram')
 	assert.equal(conn.registerSlashCommands, undefined)
 	// admin anonim di topic
@@ -148,11 +155,12 @@ test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async ()
 test('tanpa adapter: token langsung, conn.on, format lain', async () => {
 	assert.throws(() => makeWASocket({}), /token/)
 	const { default: makeSocket } = await loadWithStub()
-	const conn = makeSocket({ token: 'x' })
+	const conn = makeSocket({ token: 'x', dropPendingUpdates: true })
 	const seen = []
 	conn.on('messages.upsert', ({ messages }) => seen.push(messages[0]))
 	await conn.launch()
 	const bot = globalThis.__telegrafStub
+	assert.equal(bot.launchOpts.dropPendingUpdates, true)
 	// dice + channel post masuk WAMessage mentah
 	await bot.handlers.message({ message: { message_id: 11, date: 1700000000, from: { id: 999, first_name: 'Fgsi' }, chat: { id: -1001, type: 'supergroup' }, dice: { emoji: '🎲', value: 6 } } })
 	assert.equal(seen.at(-1).message.extendedTextMessage.text, '🎲 6')

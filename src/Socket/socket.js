@@ -64,7 +64,10 @@ export const makeSocket = (config, onBot) => {
 		}
 		ev.emit('connection.update', { connection: 'connecting' })
 		// Telegraf launch() baru resolve pas bot stop, jadi jangan di-await penuh.
-		const p = bot.launch({ allowedUpdates: config.allowedUpdates })
+		// dropPendingUpdates diteruskan apa adanya ke Telegraf launch():
+		// true = Telegram buang update lama yang belum ke-confirm,
+		// jadi perintah lama tidak ke-replay tiap bot restart.
+		const p = bot.launch({ allowedUpdates: config.allowedUpdates, dropPendingUpdates: config.dropPendingUpdates === true })
 		if (p?.catch) p.catch(e => ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: e } }))
 		launched = true
 		ev.emit('connection.update', { connection: 'open' })
