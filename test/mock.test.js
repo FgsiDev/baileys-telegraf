@@ -150,12 +150,24 @@ test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async ()
 	assert.ok(bot.calls.some(c => c[0] === 'sendPoll'))
 	// library tidak daftar slash sendiri: cuma 2 panggilan manual di atas
 	assert.equal(bot.calls.filter(c => c[0] === 'setMyCommands').length, 2)
-	// tombol ditekan = buttonsResponseMessage mentah
+	// tombol ditekan = buttonsResponseMessage mentah + callbackQueryId
+	// buat pop-up; callback tidak dijawab kosong duluan
+	const cbAnswers = []
 	await bot.handlers.callback_query({
-		callbackQuery: { data: 'menu', from: { id: 999, first_name: 'Fgsi' }, message: { message_id: 9, chat: { id: -1001, type: 'supergroup' } } },
-		answerCbQuery: async () => {}
+		callbackQuery: { id: 'cb1', data: 'platform_aktif', from: { id: 999, first_name: 'Fgsi' }, message: { message_id: 9, chat: { id: -1001, type: 'supergroup' } } },
+		answerCbQuery: async (...args) => cbAnswers.push(args)
 	})
-	assert.equal(seen.filter(x => x?.key).at(-1).message.buttonsResponseMessage.selectedButtonId, 'menu')
+	const btnMsg = seen.filter(x => x?.key).at(-1)
+	assert.equal(btnMsg.message.buttonsResponseMessage.selectedButtonId, 'platform_aktif')
+	assert.equal(btnMsg.message.buttonsResponseMessage.callbackQueryId, 'cb1')
+	assert.equal(cbAnswers.length, 0)
+	// pop-up: show_alert true, tanpa permission admin/owner
+	await conn.answerCallbackQuery(btnMsg, 'Platform aktif: WhatsApp + Telegram', { show_alert: true })
+	assert.deepEqual(cbAnswers, [['Platform aktif: WhatsApp + Telegram', { show_alert: true }]])
+	// jawab dua kali tidak dobel ke ctx: jatuh ke Bot API langsung
+	await conn.answerCbQuery('cb1', 'lagi', true)
+	assert.equal(cbAnswers.length, 1)
+	assert.ok(bot.calls.some(c => c[0] === 'answerCbQuery' && c[1] === 'cb1' && c[3]?.show_alert === true))
 	await assert.rejects(() => conn.query({}), /tidak didukung/)
 })
 

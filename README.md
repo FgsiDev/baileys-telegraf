@@ -119,6 +119,12 @@ Function utama Baileys yang ada padanannya di Telegram Bot API:
 - Ekstra di luar Baileys: `conn.sendMessageMetaAI(jid, text|rich,
   options)` / `conn.sendMetaAI`, dan `sendMessage` menerima
   `{ richResponse }`. Event tetap gaya WhatsApp (`conn.ev`)
+- Pop-up tombol: tombol ditekan masuk `buttonsResponseMessage`
+  plus `callbackQueryId`; jawab pakai
+  `conn.answerCallbackQuery(m, teks, { show_alert: true })`
+  (alias `answerCbQuery`) buat pop-up Telegram. Tidak butuh
+  permission admin/owner, cukup callback tombolnya. Kalau tidak
+  dijawab 3 detik, dijawab kosong sendiri biar spinner berhenti
 - `conn.groupMetadata`, `groupFetchAllParticipating`,
   `groupParticipantsUpdate`, `groupInviteCode`, `groupRevokeInvite`,
   `groupGetInviteInfo`, `groupLeave`, `groupUpdateSubject`,

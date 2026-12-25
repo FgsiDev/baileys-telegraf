@@ -38,6 +38,44 @@ export const makeSocket = (config, onBot) => {
 			lastThreads.get(String(chatId))
 		)
 	}
+	// Callback query tombol yang belum dijawab. Pop-up Telegram
+	// (answerCallbackQuery show_alert) cuma bisa dikirim sebagai
+	// jawaban callback tombol yang ditekan, jadi jangan dijawab
+	// kosong duluan: kasih handler kesempatan jawab pakai
+	// conn.answerCallbackQuery(id, teks, { show_alert: true }).
+	// Tidak butuh permission admin/owner, cukup id callback-nya.
+	// Kalau 3 detik tidak ada yang jawab, dijawab kosong biar
+	// spinner tombol di client berhenti.
+	const pendingCallbacks = new Map()
+	const registerCallbackQuery = (id, answer) => {
+		if (!id || typeof answer !== 'function') return
+		const timer = setTimeout(() => {
+			if (pendingCallbacks.delete(String(id))) answer().catch(() => {})
+		}, 3000)
+		timer.unref?.()
+		pendingCallbacks.set(String(id), { answer, timer })
+	}
+	const answerCallbackQuery = async (idOrMessage, text, options = {}) => {
+		const id =
+			typeof idOrMessage === 'string' || typeof idOrMessage === 'number'
+				? String(idOrMessage)
+				: idOrMessage?.message?.buttonsResponseMessage?.callbackQueryId ||
+					idOrMessage?.buttonsResponseMessage?.callbackQueryId ||
+					idOrMessage?.callbackQueryId
+		if (!id) throw new Error('answerCallbackQuery: callbackQueryId kosong')
+		const showAlert = options === true || options?.show_alert === true || options?.showAlert === true
+		const extra = { ...(typeof options === 'object' ? options : {}), show_alert: showAlert }
+		delete extra.showAlert
+		// Bot API: teks answerCallbackQuery maksimal 200 char.
+		const body = text ? String(text).slice(0, 200) : undefined
+		const pending = pendingCallbacks.get(String(id))
+		if (pending) {
+			pendingCallbacks.delete(String(id))
+			clearTimeout(pending.timer)
+			return pending.answer(body, extra)
+		}
+		return telegram().answerCbQuery(String(id), body, extra)
+	}
 	const groupsSeen = new Map() // remoteJid -> metadata ringkas grup yang pernah kelihatan
 	const chatsSeen = new Map()
 	const blocklist = new Set()
@@ -103,6 +141,12 @@ export const makeSocket = (config, onBot) => {
 		lastThreads,
 		rememberThread,
 		threadFor,
+		pendingCallbacks,
+		registerCallbackQuery,
+		// Ekstra di luar Baileys: jawab tombol Telegram, show_alert
+		// true = pop-up. id dari buttonsResponseMessage.callbackQueryId.
+		answerCallbackQuery,
+		answerCbQuery: answerCallbackQuery,
 		groupsSeen,
 		chatsSeen,
 		blocklist,

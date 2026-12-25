@@ -118,10 +118,17 @@ export const makeMessagesRecvSocket = config => {
 			sock.ev.emit('messages.update', [{ key: m.key, update: { message: m.message, messageTimestamp: m.messageTimestamp } }])
 		})
 		bot.on('callback_query', async ctx => {
-			await ctx.answerCbQuery().catch(() => {})
 			const cb = ctx.callbackQuery
 			const msg = cb?.message
-			if (!msg) return
+			if (!msg || !cb?.id) {
+				await ctx.answerCbQuery().catch(() => {})
+				return
+			}
+			// Jangan jawab kosong duluan: handler boleh jawab pop-up
+			// lewat conn.answerCallbackQuery(callbackQueryId, teks,
+			// { show_alert: true }). Kalau tidak dijawab 3 detik,
+			// socket menjawab kosong sendiri (spinner berhenti).
+			sock.registerCallbackQuery(cb.id, (text, extra) => ctx.answerCbQuery(text, extra))
 			sock.rememberThread(msg.chat.id, msg.message_id, threadOf(msg))
 			// Tombol ditekan = buttonsResponseMessage, sama kayak WhatsApp.
 			const data = decodeCallback(cb.data || '')
@@ -140,6 +147,9 @@ export const makeMessagesRecvSocket = config => {
 					buttonsResponseMessage: {
 						selectedButtonId: data,
 						selectedDisplayText: data,
+						// Ekstra buat pop-up: id callback Telegram,
+						// dijawab conn.answerCallbackQuery(id, ...).
+						callbackQueryId: String(cb.id),
 						type: 1,
 						contextInfo: {
 							stanzaId: String(msg.message_id || ''),
