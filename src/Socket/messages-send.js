@@ -11,12 +11,20 @@ export const makeMessagesSocket = (config, onBot) => {
 		if (!sock.telegram) throw new Error('Telegram belum launch')
 		return sock.telegram
 	}
-	const extra = (chat, options = {}) => ({
-		...(sock.threads.get(String(options.quoted?.key?.id || '')) ? { message_thread_id: sock.threads.get(String(options.quoted.key.id)) } : {}),
-		...(options.quoted?.key?.id || options.quoted?.id
-			? { reply_parameters: { message_id: Number(options.quoted.key?.id || options.quoted.id) } }
-			: {}),
-	})
+	// Thread tujuan: eksplisit > thread pesan yang di-quote >
+	// thread terakhir aktif di grup itu. Yang terakhir ini yang
+	// bikin conn.sendMessage(m.chat, { text }) tanpa quoted
+	// (plugin, fallback edit, error) tetap di topic asal pesan,
+	// bukan nyasar General/topic lain.
+	const extra = (chat, options = {}) => {
+		const thread = sock.threadFor(chat, options)
+		return {
+			...(thread ? { message_thread_id: thread } : {}),
+			...(options.quoted?.key?.id || options.quoted?.id
+				? { reply_parameters: { message_id: Number(options.quoted.key?.id || options.quoted.id) } }
+				: {}),
+		}
+	}
 	const mediaSource = v => {
 		if (!v) return v
 		if (Buffer.isBuffer(v)) return { source: v }
@@ -26,25 +34,31 @@ export const makeMessagesSocket = (config, onBot) => {
 		if (v.source) return v
 		return v
 	}
-	const keyOf = (chat, sent, message) => ({
-		key: { remoteJid: chat, fromMe: true, id: String(sent?.message_id || '') },
-		messageTimestamp: sent?.date || Math.floor(Date.now() / 1000),
-		pushName: sock.user?.name || '',
-		broadcast: false,
-		message: message || { conversation: sent?.text || sent?.caption || '' }
-	})
+	const keyOf = (chat, sent, message, thread) => {
+		// Pesan terkirim dicatat thread-nya: edit/follow-up yang
+		// quote msg.key ini (mis. plugin pingwa) tetap di topic itu.
+		sock.rememberThread(chat, sent?.message_id, sent?.message_thread_id || thread)
+		return {
+			key: { remoteJid: chat, fromMe: true, id: String(sent?.message_id || '') },
+			messageTimestamp: sent?.date || Math.floor(Date.now() / 1000),
+			pushName: sock.user?.name || '',
+			broadcast: false,
+			message: message || { conversation: sent?.text || sent?.caption || '' }
+		}
+	}
 
 	const sendText = async (chat, text, options = {}) => {
 		let last
+		const ex = extra(chat, options)
 		for (const part of chunk(String(text ?? '').match(/[\s\S]{1,4096}/g) || [''], 1)) {
 			last = await tg().sendMessage(parseTgChat(chat).chatId, withMentions(formatWaText(part[0] ?? part), options._mentions), {
 				parse_mode: 'HTML',
-				...extra(chat, options),
+				...ex,
 				...(options._keyboard ? { reply_markup: options._keyboard } : {}),
 				...(options._linkPreview ? { link_preview_options: options._linkPreview } : {})
 			})
 		}
-		return keyOf(chat, last)
+		return keyOf(chat, last, undefined, ex.message_thread_id)
 	}
 	// (withMentions dipakai sendText di atas — function declaration
 	// di-hoist lewat const? tidak, jadi definisinya sebelum sendText
@@ -83,13 +97,13 @@ export const makeMessagesSocket = (config, onBot) => {
 				allows_multiple_answers: (content.poll.selectableCount || 1) > 1,
 				...ex
 			})
-			return keyOf(chat, sent)
+			return keyOf(chat, sent, undefined, ex.message_thread_id)
 		}
 		if (content.location) {
 			const sent = content.location.name
 				? await tg().sendVenue(chatId, content.location.degreesLatitude, content.location.degreesLongitude, content.location.name, content.location.address || '', ex)
 				: await tg().sendLocation(chatId, content.location.degreesLatitude, content.location.degreesLongitude, ex)
-			return keyOf(chat, sent)
+			return keyOf(chat, sent, undefined, ex.message_thread_id)
 		}
 		if (content.contacts) {
 			let last
@@ -97,13 +111,13 @@ export const makeMessagesSocket = (config, onBot) => {
 				const tel = (c.vcard || '').match(/TEL[^:]*:([+\d ]+)/)?.[1] || ''
 				last = await tg().sendContact(chatId, tel, c.displayName || 'Kontak', ex)
 			}
-			return keyOf(chat, last)
+			return keyOf(chat, last, undefined, ex.message_thread_id)
 		}
 		if (content.forward) {
 			const fwd = content.forward
 			const fromChat = parseTgChat(fwd.key?.remoteJid || chat).chatId
 			const sent = await tg().forwardMessage(chatId, fromChat, Number(fwd.key?.id || fwd.id), ex)
-			return keyOf(chat, sent)
+			return keyOf(chat, sent, undefined, ex.message_thread_id)
 		}
 		if (content.pin) {
 			await tg().pinChatMessage(chatId, Number(content.pin.id || content.pin.key?.id), { disable_notification: true })
@@ -119,7 +133,7 @@ export const makeMessagesSocket = (config, onBot) => {
 				return { type: kind, media: mediaSource(item.image || item.video || item.audio || item.document), ...(item.caption ? { caption: formatWaText(item.caption), parse_mode: 'HTML' } : {}) }
 			})
 			const sent = await tg().sendMediaGroup(chatId, medias, ex)
-			return keyOf(chat, Array.isArray(sent) ? sent.at(-1) : sent)
+			return keyOf(chat, Array.isArray(sent) ? sent.at(-1) : sent, undefined, ex.message_thread_id)
 		}
 		if (content.event) {
 			const e = content.event
@@ -149,12 +163,12 @@ export const makeMessagesSocket = (config, onBot) => {
 			...(caption ? { caption: withMentions(formatWaText(caption), content.mentions).slice(0, 1024), parse_mode: 'HTML' } : {}),
 			...(content.viewOnce ? { has_spoiler: true } : {})
 		}
-		if (content.image) return keyOf(chat, await tg().sendPhoto(chatId, mediaSource(content.image), mediaEx))
-		if (content.video && content.gifPlayback) return keyOf(chat, await tg().sendAnimation(chatId, mediaSource(content.video), mediaEx))
-		if (content.video) return keyOf(chat, await tg().sendVideo(chatId, mediaSource(content.video), { ...mediaEx, ...(content.width ? { width: content.width } : {}), ...(content.height ? { height: content.height } : {}), ...(content.seconds ? { duration: content.seconds } : {}), supports_streaming: true }))
-		if (content.audio) return keyOf(chat, content.ptt ? await tg().sendVoice(chatId, mediaSource(content.audio), mediaEx) : await tg().sendAudio(chatId, mediaSource(content.audio), mediaEx))
-		if (content.document) return keyOf(chat, await tg().sendDocument(chatId, mediaSource(content.document), mediaEx)) // fileName/mimetype ikut mediaSource
-		if (content.sticker) return keyOf(chat, await tg().sendSticker(chatId, mediaSource(content.sticker), ex))
+		if (content.image) return keyOf(chat, await tg().sendPhoto(chatId, mediaSource(content.image), mediaEx), undefined, mediaEx.message_thread_id)
+		if (content.video && content.gifPlayback) return keyOf(chat, await tg().sendAnimation(chatId, mediaSource(content.video), mediaEx), undefined, mediaEx.message_thread_id)
+		if (content.video) return keyOf(chat, await tg().sendVideo(chatId, mediaSource(content.video), { ...mediaEx, ...(content.width ? { width: content.width } : {}), ...(content.height ? { height: content.height } : {}), ...(content.seconds ? { duration: content.seconds } : {}), supports_streaming: true }), undefined, mediaEx.message_thread_id)
+		if (content.audio) return keyOf(chat, content.ptt ? await tg().sendVoice(chatId, mediaSource(content.audio), mediaEx) : await tg().sendAudio(chatId, mediaSource(content.audio), mediaEx), undefined, mediaEx.message_thread_id)
+		if (content.document) return keyOf(chat, await tg().sendDocument(chatId, mediaSource(content.document), mediaEx), undefined, mediaEx.message_thread_id) // fileName/mimetype ikut mediaSource
+		if (content.sticker) return keyOf(chat, await tg().sendSticker(chatId, mediaSource(content.sticker), ex), undefined, mediaEx.message_thread_id)
 		return sendText(chat, content.text || '', {
 			...options,
 			...(keyboard || adKeyboard ? { _keyboard: keyboard || adKeyboard } : {}),

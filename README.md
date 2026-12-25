@@ -65,7 +65,10 @@ await conn.launch()
 Alamat: grup `'<chat_id>@g.us'` (chat_id Telegram negatif), pribadi
 dan user `'<id>@telegram'`. Balasan `{ quoted: m }` di grup forum
 masuk topic yang sama (thread dicatat internal socket, tidak
-ditempel ke WAMessage).
+ditempel ke WAMessage). Kirim tanpa `quoted` ke grup itu juga ikut
+topic terakhir yang aktif di grup tersebut, jadi plugin yang cuma
+`conn.sendMessage(m.chat, { text })` tidak nyasar ke topic lain.
+Mau topic tertentu: `{ message_thread_id: 217 }` di options.
 
 Matikan Privacy Mode bot di @BotFather (`/setprivacy` → Disable)
 supaya bot bisa baca semua pesan grup.

@@ -106,6 +106,29 @@ test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async ()
 	assert.deepEqual(Object.keys(sent).sort(), ['broadcast', 'key', 'message', 'messageTimestamp', 'pushName'])
 	// balasan masuk topic yang sama lewat catatan internal socket
 	assert.ok(bot.calls.some(c => c[0] === 'sendMessage' && c[3]?.message_thread_id === 217 && String(c[2]).includes('<b>halo</b>')))
+	// kirim tanpa quoted (plugin conn.sendMessage(m.chat) polos)
+	// tetap di topic asal 217, bukan nyasar General/topic lain
+	await conn.sendMessage(m.key.remoteJid, { text: 'tanpa quoted' })
+	assert.ok(bot.calls.some(c => c[0] === 'sendMessage' && c[3]?.message_thread_id === 217 && String(c[2]).includes('tanpa quoted')))
+	// presence tanpa quoted juga di topic yang sama
+	await conn.sendPresenceUpdate('composing', m.key.remoteJid)
+	assert.ok(bot.calls.some(c => c[0] === 'sendChatAction' && c[3]?.message_thread_id === 217))
+	// pesan topic tanpa message_thread_id: thread diambil dari
+	// id pesan forum_topic_created yang di-reply (217)
+	await bot.handlers.message({ message: {
+		message_id: 8,
+		date: 1700000000,
+		from: { id: 999, first_name: 'Fgsi' },
+		chat: { id: -1001, title: 'Grup', type: 'supergroup', is_forum: true },
+		is_topic_message: true,
+		text: '.pingwa',
+		reply_to_message: { message_id: 217, forum_topic_created: { name: 'Bot Test' }, chat: { id: -1001, type: 'supergroup' } }
+	} })
+	await conn.sendMessage('-1001@g.us', { text: 'hasil pingwa' })
+	assert.ok(bot.calls.some(c => c[0] === 'sendMessage' && c[3]?.message_thread_id === 217 && String(c[2]).includes('hasil pingwa')))
+	// thread eksplisit menang atas thread terakhir
+	await conn.sendMessage('-1001@g.us', { text: 'topic lain' }, { message_thread_id: 5 })
+	assert.ok(bot.calls.some(c => c[0] === 'sendMessage' && c[3]?.message_thread_id === 5 && String(c[2]).includes('topic lain')))
 	await conn.relayMessage(m.key.remoteJid, { pollCreationMessage: { name: 'gas?', options: [{ optionName: 'ya' }, { optionName: 'gk' }] } })
 	assert.equal(await conn.groupInviteCode(m.key.remoteJid), 'https://t.me/+abc')
 	const meta = await conn.groupMetadata(m.key.remoteJid)

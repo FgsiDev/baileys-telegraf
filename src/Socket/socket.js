@@ -9,7 +9,35 @@ export const makeSocket = (config, onBot) => {
 	let bot = null
 	let me = null
 	let launched = false
-	const threads = new Map() // message_id -> message_thread_id (internal, tidak masuk WAMessage)
+	const threads = new Map() // '<chat_id>:<message_id>' (+ message_id lama) -> message_thread_id (internal, tidak masuk WAMessage)
+	const lastThreads = new Map() // chat_id -> message_thread_id terakhir yang aktif di grup itu
+	// Catat thread asal pesan. Balasan { quoted } harus masuk topic
+	// yang sama; kirim tanpa quoted (plugin conn.sendMessage(m.chat)
+	// polos, edit fallback, presence) ikut thread terakhir grup itu,
+	// bukan nyasar ke General/topic lain.
+	const rememberThread = (chat, messageId, thread, sticky = true) => {
+		if (!thread) return
+		const chatId = parseTgChat(chat).chatId
+		if (messageId) {
+			threads.set(`${chatId}:${messageId}`, thread)
+			threads.set(String(messageId), thread)
+		}
+		if (sticky) lastThreads.set(String(chatId), thread)
+	}
+	const threadFor = (chat, options = {}) => {
+		const chatId = parseTgChat(chat).chatId
+		const quoted = options.quoted || {}
+		const quotedId = quoted.key?.id || quoted.id
+		return (
+			options.message_thread_id ||
+			options.threadId ||
+			options.topicId ||
+			quoted.message_thread_id ||
+			quoted.key?.message_thread_id ||
+			(quotedId ? threads.get(`${chatId}:${quotedId}`) || threads.get(String(quotedId)) : undefined) ||
+			lastThreads.get(String(chatId))
+		)
+	}
 	const groupsSeen = new Map() // remoteJid -> metadata ringkas grup yang pernah kelihatan
 	const chatsSeen = new Map()
 	const blocklist = new Set()
@@ -69,6 +97,9 @@ export const makeSocket = (config, onBot) => {
 		end,
 		logout: end,
 		threads,
+		lastThreads,
+		rememberThread,
+		threadFor,
 		groupsSeen,
 		chatsSeen,
 		blocklist,
@@ -77,7 +108,7 @@ export const makeSocket = (config, onBot) => {
 		generateMessageTag: () => String(Date.now()),
 		sendPresenceUpdate: async (type, chat, options = {}) => {
 			const action = { composing: 'typing', recording: 'record_voice', available: 'typing', unavailable: 'typing', paused: 'typing' }[type] || 'typing'
-			const thread = options.message_thread_id || sock.threads.get(String(options.quoted?.key?.id || ''))
+			const thread = threadFor(chat, options)
 			return telegram().sendChatAction(parseTgChat(chat).chatId, action, thread ? { message_thread_id: thread } : undefined)
 		},
 		presenceSubscribe: async () => {},

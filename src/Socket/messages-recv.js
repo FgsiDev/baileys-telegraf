@@ -11,12 +11,20 @@ import { decodeCallback } from '../Utils/messages.js'
 // groups.upsert, groups.update, group-participants.update,
 // chats.delete. Pesan di messages.upsert itu WAMessage mentah.
 export const makeMessagesRecvSocket = config => {
+	// Thread asal pesan: message_thread_id, atau kalau itu kosong
+	// tapi pesannya di dalam topic, id pesan forum_topic_created
+	// yang di-reply (id itu = thread id-nya, mis. 217).
+	const threadOf = msg =>
+		msg?.message_thread_id ||
+		(msg?.is_topic_message && msg.reply_to_message?.forum_topic_created ? msg.reply_to_message.message_id : undefined)
 	const attach = bot => {
 		const handle = msg => {
 			if (!msg?.chat) return
 			// Topic forum: thread dicatat internal socket (bukan di
-			// WAMessage), supaya balasan { quoted } masuk topic yang sama.
-			if (msg.message_thread_id) sock.threads.set(String(msg.message_id), msg.message_thread_id)
+			// WAMessage), supaya balasan masuk topic yang sama.
+			// Pesan service tidak jadi thread terakhir (topic baru
+			// dibuat tidak boleh membajak balasan topic lain).
+			sock.rememberThread(msg.chat.id, msg.message_id, threadOf(msg), !isServiceMessage(msg))
 			if (isServiceMessage(msg)) {
 				const id = tgRemoteJid(msg.chat)
 				if (msg.new_chat_members?.length) {
@@ -55,7 +63,9 @@ export const makeMessagesRecvSocket = config => {
 		bot.on('message', ctx => handle(ctx.message))
 		bot.on('channel_post', ctx => handle(ctx.channelPost || ctx.message))
 		bot.on('edited_channel_post', ctx => {
-			const m = decodeTelegramMessage(ctx.editedChannelPost || ctx.message)
+			const raw = ctx.editedChannelPost || ctx.message
+			if (raw?.chat) sock.rememberThread(raw.chat.id, raw.message_id, threadOf(raw))
+			const m = decodeTelegramMessage(raw)
 			sock.ev.emit('messages.update', [{ key: m.key, update: { message: m.message, messageTimestamp: m.messageTimestamp } }])
 		})
 		bot.on('chat_member', ctx => {
@@ -102,7 +112,9 @@ export const makeMessagesRecvSocket = config => {
 			sock.ev.emit('messages.reaction', (r.reactions || []).map(x => ({ key, reaction: { text: x.type?.emoji || '', key, senderTimestampMs: Date.now() } })))
 		})
 		bot.on('edited_message', ctx => {
-			const m = decodeTelegramMessage(ctx.editedMessage || ctx.message)
+			const raw = ctx.editedMessage || ctx.message
+			if (raw?.chat) sock.rememberThread(raw.chat.id, raw.message_id, threadOf(raw))
+			const m = decodeTelegramMessage(raw)
 			sock.ev.emit('messages.update', [{ key: m.key, update: { message: m.message, messageTimestamp: m.messageTimestamp } }])
 		})
 		bot.on('callback_query', async ctx => {
@@ -110,7 +122,7 @@ export const makeMessagesRecvSocket = config => {
 			const cb = ctx.callbackQuery
 			const msg = cb?.message
 			if (!msg) return
-			if (msg.message_thread_id) sock.threads.set(String(msg.message_id), msg.message_thread_id)
+			sock.rememberThread(msg.chat.id, msg.message_id, threadOf(msg))
 			// Tombol ditekan = buttonsResponseMessage, sama kayak WhatsApp.
 			const data = decodeCallback(cb.data || '')
 			const isGroup = ['group', 'supergroup'].includes(msg.chat.type)
