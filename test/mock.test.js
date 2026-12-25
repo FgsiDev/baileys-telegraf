@@ -113,7 +113,8 @@ test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async ()
 		assert.equal(k in m, false, k)
 	}
 	assert.equal(conn.sendButtons, undefined)
-	assert.equal(conn.sendMessageMetaAI, undefined)
+	// event tetap gaya WA, ekstra boleh (kata fgsi 2026-12-25): rich Meta AI
+	assert.equal(typeof conn.sendMessageMetaAI, 'function')
 	const sent = await conn.sendMessage(m.key.remoteJid, { text: '*halo*', buttons: [{ name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: 'Buka', url: 'https://example.com' }) }] }, { quoted: m })
 	assert.deepEqual(Object.keys(sent).sort(), ['broadcast', 'key', 'message', 'messageTimestamp', 'pushName'])
 	// balasan masuk topic yang sama lewat catatan internal socket
@@ -198,4 +199,40 @@ test('tanpa adapter: token langsung, conn.on, format lain', async () => {
 	}
 	await conn.updateBlockStatus('999@telegram', 'block')
 	assert.deepEqual(await conn.fetchBlocklist(), ['999@telegram'])
+})
+
+test('richResponse Meta AI (richcolor) jadi teks, bukan [pesan]', async () => {
+	const { default: makeSock, richResponseToTelegram } = await loadWithStub()
+	const conn = makeSock({ token: 'x' })
+	await conn.launch()
+	const bot = globalThis.__telegrafStub
+	const colors = [['Merah', '#FF0000FF'], ['Biru', '#0000FFFF']]
+	const rich = {
+		messageType: 1,
+		unifiedResponse: {
+			data: Buffer.from(JSON.stringify({
+				__typename: 'GenAIUnifiedResponse',
+				sections: [
+					...colors.map(([name, hex]) => ({
+						view_model: { primitive: { __typename: 'GenAILabelPrimitive', text: name, background_color_override: hex } }
+					})),
+					{ view_model: { primitive: { __typename: 'GenAIMarkdownTextUXPrimitive', text: 'halo *dunia*' } } },
+					{ view_model: { primitive: { __typename: 'GenAIFollowUpSuggestionPillPrimitive', text: 'lanjut?' } } }
+				]
+			})).toString('base64')
+		}
+	}
+	assert.match(richResponseToTelegram(rich).text, /Merah/)
+	await conn.relayMessage('-1001@g.us', { botForwardedMessage: { message: { richResponseMessage: rich } } }, {})
+	const call = bot.calls.filter(c => c[0] === 'sendMessage').at(-1)
+	assert.match(call[2], /Merah/)
+	assert.match(call[2], /#FF0000/)
+	assert.match(call[2], /halo/)
+	assert.doesNotMatch(call[2], /\[pesan\]/)
+	assert.equal(call[3].reply_markup.inline_keyboard[0][0].text, 'lanjut?')
+	// sendMessageMetaAI ekstra: teks biasa + objek rich
+	await conn.sendMessageMetaAI('-1001@g.us', 'jawaban ai')
+	assert.match(bot.calls.filter(c => c[0] === 'sendMessage').at(-1)[2], /jawaban ai/)
+	await conn.sendMessage('-1001@g.us', { richResponse: rich })
+	assert.match(bot.calls.filter(c => c[0] === 'sendMessage').at(-1)[2], /Biru/)
 })

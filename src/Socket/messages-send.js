@@ -1,6 +1,6 @@
 import { makeGroupsSocket } from './groups.js'
 import { parseTgChat } from '../WABinary/jid-utils.js'
-import { buttonsToKeyboard, formatWaText, unwrapWaMessage } from '../Utils/messages.js'
+import { buttonsToKeyboard, formatWaText, richResponseToTelegram, unwrapWaMessage } from '../Utils/messages.js'
 import { chunk } from '../Utils/generics.js'
 
 // makeMessagesSocket — sendMessage / relayMessage sama kayak Baileys
@@ -90,6 +90,10 @@ export const makeMessagesSocket = (config, onBot) => {
 		if (content.edit) {
 			const sent = await tg().editMessageText(chatId, Number(content.edit.id || content.edit.key?.id), undefined, formatWaText(content.text || ''), { parse_mode: 'HTML' })
 			return keyOf(chat, sent === true ? {} : sent)
+		}
+		if (content.richResponse || content.richResponseMessage) {
+			const rich = richResponseToTelegram(content.richResponse || content.richResponseMessage)
+			return sendText(chat, rich.text || '[rich]', { ...options, _keyboard: rich.keyboard })
 		}
 		if (content.poll) {
 			const sent = await tg().sendPoll(chatId, content.poll.name, (content.poll.values || []).map(v => ({ text: String(v) })), {
@@ -190,6 +194,10 @@ export const makeMessagesSocket = (config, onBot) => {
 			const keyboard = ad?.sourceUrl ? { inline_keyboard: [[{ text: ad.title || 'Sumber', url: ad.sourceUrl }]] } : undefined
 			return sendText(chat, text, { ...options, _keyboard: keyboard })
 		}
+		if (m.richResponseMessage) {
+			const rich = richResponseToTelegram(m.richResponseMessage)
+			return sendText(chat, rich.text || '[rich]', { ...options, _keyboard: rich.keyboard })
+		}
 		const interactive = m.interactiveMessage || m.buttonsMessage || m.templateMessage?.hydratedTemplate || m.listMessage
 		if (interactive) {
 			if (interactive.carouselMessage?.cards?.length) {
@@ -286,8 +294,19 @@ export const makeMessagesSocket = (config, onBot) => {
 		return sendText(chat, anyText || '[pesan]', options)
 	}
 
+	// Ekstra di luar Baileys (diizinkan fgsi): Meta AI rich di
+	// Telegram jadi teks terformat, sama kayak lib/telegram.js
+	// kemarin. Terima teks biasa atau objek richResponse.
+	const sendMessageMetaAI = async (chat, text, options = {}) => {
+		if (text && typeof text === 'object')
+			return sendMessage(chat, { richResponse: text.richResponseMessage || text }, options)
+		return sendText(chat, String(text ?? ''), options)
+	}
+
 	return Object.assign(sock, {
 		sendMessage,
+		sendMessageMetaAI,
+		sendMetaAI: sendMessageMetaAI,
 		relayMessage,
 		relayMessages: async (chat, messages, options = {}) => {
 			let last

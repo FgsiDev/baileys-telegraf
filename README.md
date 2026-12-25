@@ -112,7 +112,13 @@ Function utama Baileys yang ada padanannya di Telegram Bot API:
 - `conn.relayMessage(jid, protoMessage, options)` — interactive /
   buttons / list / template / carousel jadi inline keyboard, poll
   jadi poll asli, lokasi, kontak, event, group invite, reaction /
-  edit / revoke / pin, wrapper ephemeral/viewOnce dibuka
+  edit / revoke / pin, wrapper ephemeral/viewOnce dibuka,
+  `richResponseMessage` Meta AI (botForwarded) diterjemahkan jadi
+  teks Telegram: label warna jadi kotak emoji + hex, markdown/code
+  tetap, gambar/link jadi link, pill saran jadi tombol inline
+- Ekstra di luar Baileys: `conn.sendMessageMetaAI(jid, text|rich,
+  options)` / `conn.sendMetaAI`, dan `sendMessage` menerima
+  `{ richResponse }`. Event tetap gaya WhatsApp (`conn.ev`)
 - `conn.groupMetadata`, `groupFetchAllParticipating`,
   `groupParticipantsUpdate`, `groupInviteCode`, `groupRevokeInvite`,
   `groupGetInviteInfo`, `groupLeave`, `groupUpdateSubject`,

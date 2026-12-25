@@ -125,3 +125,96 @@ export const prepareWAMessageMedia = async (media = {}) => {
 	if (media.sticker) return { stickerMessage: { url: media.sticker.url || '', mimetype: 'image/webp' } }
 	return {}
 }
+
+// --- richResponseMessage Meta AI -> teks Telegram ---
+// Cara yang sama kayak lib/telegram.js kemarin: unifiedResponse
+// di-decode, tiap primitive GenAI diterjemahkan jadi teks (label
+// warna jadi kotak emoji terdekat + hex, markdown/code tetap,
+// gambar/link jadi link, pill saran jadi tombol inline).
+const COLOR_EMOJI = [
+	[[255, 0, 0], '🟥'], [[255, 165, 0], '🟧'], [[255, 255, 0], '🟨'],
+	[[0, 200, 0], '🟩'], [[0, 0, 255], '🟦'], [[128, 0, 128], '🟪'],
+	[[165, 42, 42], '🟫'], [[0, 0, 0], '⬛'], [[255, 255, 255], '⬜'],
+	[[255, 105, 180], '🩷'], [[0, 255, 255], '🩵'], [[128, 128, 128], '🩶']
+]
+const colorEmoji = hex => {
+	const m = String(hex || '').match(/^#?([0-9a-f]{6})/i)
+	if (!m) return '🏷️'
+	const [r, g, b] = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16))
+	let best = '🏷️', dist = Infinity
+	for (const [[cr, cg, cb], e] of COLOR_EMOJI) {
+		const d = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
+		if (d < dist) { dist = d; best = e }
+	}
+	return best
+}
+const richTextOf = v => {
+	if (!v) return ''
+	if (typeof v === 'string') return v
+	if (Array.isArray(v)) return v.map(richTextOf).filter(Boolean).join('')
+	return v.text || v.content || v.markdown || v.messageText || ''
+}
+export const richResponseToTelegram = rich => {
+	let data = {}
+	try {
+		const raw = rich?.unifiedResponse?.data
+		if (raw) data = JSON.parse(Buffer.from(String(raw), 'base64').toString('utf8'))
+	} catch {}
+	const lines = []
+	const pills = []
+	const seen = new Set()
+	const push = t => {
+		t = String(t ?? '').trim()
+		if (t && !seen.has(t)) { seen.add(t); lines.push(t) }
+	}
+	const walk = (node, depth = 0) => {
+		if (!node || depth > 12) return
+		if (Array.isArray(node)) return node.forEach(n => walk(n, depth + 1))
+		if (typeof node !== 'object') return
+		const type = node.__typename || ''
+		if (/LabelPrimitive/.test(type) && node.text) {
+			const hex = node.background_color_override || node.backgroundColor || ''
+			push(`${colorEmoji(hex)} *${node.text}*${hex ? ` \`${String(hex).slice(0, 7)}\`` : ''}`)
+			return
+		}
+		if (/CodeUXPrimitive/.test(type)) {
+			const code = richTextOf(node.code_blocks || node.code || node.text)
+			if (code) push('```' + (node.language || '') + '\n' + code + '\n```')
+			return
+		}
+		if (/FollowUpSuggestionPill/.test(type)) {
+			const t = richTextOf(node.text || node.suggestion || node.title)
+			if (t) pills.push(t)
+			// pill bisa bersarang di primitive lain, lanjut walk anaknya
+		}
+		if (/ImagePrimitive|ImaginePrimitive|ReelPrimitive/.test(type)) {
+			const url = node.url || node.image_url || node.media_url || node.thumbnail_url
+			const cap = richTextOf(node.caption || node.text || node.title)
+			if (cap) push(cap)
+			if (url) push(String(url))
+			return
+		}
+		if (/SearchCitation|InlineLink/.test(type)) {
+			const t = richTextOf(node.title || node.text)
+			if (t || node.url) push([t, node.url].filter(Boolean).join(' — '))
+			return
+		}
+		// Primitive teks umum + fallback: ambil field teks yang dikenal.
+		const own = richTextOf(node.text || node.markdown || node.messageText || node.content)
+		if (own && /Primitive|Text|Markdown/.test(type)) push(own)
+		else if (node.title && /Primitive|Card|Item/.test(type)) {
+			push([`*${richTextOf(node.title)}*`, richTextOf(node.description || node.subtitle)].filter(Boolean).join('\n'))
+		}
+		for (const [k, v] of Object.entries(node)) {
+			if (['__typename', 'text', 'background_color_override', 'text_color_override'].includes(k)) continue
+			if (v && typeof v === 'object') walk(v, depth + 1)
+		}
+	}
+	walk(data.sections || [])
+	walk(data.footer_sections || [])
+	for (const sub of rich?.submessages || []) push(sub.messageText || richTextOf(sub.text))
+	const keyboard = pills.length
+		? { inline_keyboard: pills.slice(0, 10).map(t => [{ text: t.slice(0, 64), callback_data: encodeCallback(t) }]) }
+		: undefined
+	return { text: lines.join('\n'), keyboard }
+}
