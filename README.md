@@ -125,6 +125,14 @@ Function utama Baileys yang ada padanannya di Telegram Bot API:
   (alias `answerCbQuery`) buat pop-up Telegram. Tidak butuh
   permission admin/owner, cukup callback tombolnya. Kalau tidak
   dijawab 3 detik, dijawab kosong sendiri biar spinner berhenti
+- Pop 2 macam bisa diatur pakai `conn.setAlertPop(m, teks, type)`:
+  `'atas'` = notifikasi kecil di atas (toast, `show_alert: false`),
+  `'tengah'` = dialog alert di tengah layar (`show_alert: true`).
+  Bentuk lengkap `conn.setAlertPop(m, teks, { type: 'tengah',
+  cache_time, url })`; tanpa type ikut default (awal `'tengah'`).
+  `conn.setAlertPop('atas')` mengatur default-nya saja,
+  `conn.getAlertPop()` membaca default yang aktif. Alias type:
+  `top`/`toast` = atas, `center`/`alert`/`dialog` = tengah
 - `conn.groupMetadata`, `groupFetchAllParticipating`,
   `groupParticipantsUpdate`, `groupInviteCode`, `groupRevokeInvite`,
   `groupGetInviteInfo`, `groupLeave`, `groupUpdateSubject`,

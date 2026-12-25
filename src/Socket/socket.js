@@ -76,6 +76,44 @@ export const makeSocket = (config, onBot) => {
 		}
 		return telegram().answerCbQuery(String(id), body, extra)
 	}
+	// Pop Telegram ada 2 macam, bisa diatur:
+	// - 'atas'   = notifikasi kecil di atas (toast), show_alert false
+	// - 'tengah' = dialog alert di tengah layar, show_alert true
+	// conn.setAlertPop(m, teks, 'atas' | 'tengah')
+	// conn.setAlertPop(m, teks, { type: 'tengah', cache_time, url })
+	// conn.setAlertPop('atas') = atur default-nya saja, return default baru.
+	// Tanpa type ikut default (awal 'tengah'). Sama kayak
+	// answerCallbackQuery: cuma bisa sebagai jawaban tombol ditekan,
+	// tidak butuh permission admin/owner.
+	const ALERT_POP_TYPES = {
+		atas: false, top: false, toast: false, notif: false, notification: false,
+		tengah: true, center: true, centre: true, alert: true, dialog: true, pop: true, popup: true
+	}
+	let alertPopDefault = 'tengah'
+	const alertPopType = (value, fallback = alertPopDefault) => {
+		if (value === true) return 'tengah'
+		if (value === false) return 'atas'
+		const key = String(value ?? '').trim().toLowerCase()
+		if (!key) return fallback
+		if (!(key in ALERT_POP_TYPES)) throw new Error(`setAlertPop: type "${value}" tidak dikenal, pakai "atas" atau "tengah"`)
+		return ALERT_POP_TYPES[key] ? 'tengah' : 'atas'
+	}
+	const setAlertPop = async (idOrMessage, text, options = {}) => {
+		// conn.setAlertPop('atas' | 'tengah' | { type }) = atur default saja
+		if (text === undefined && (typeof idOrMessage === 'string' || typeof idOrMessage === 'boolean' ||
+			(idOrMessage && typeof idOrMessage === 'object' && ('type' in idOrMessage || 'mode' in idOrMessage) && !idOrMessage.message && !idOrMessage.callbackQueryId))) {
+			alertPopDefault = alertPopType(typeof idOrMessage === 'object' ? (idOrMessage.type ?? idOrMessage.mode) : idOrMessage)
+			return alertPopDefault
+		}
+		const opts = typeof options === 'string' || typeof options === 'boolean' ? { type: options } : { ...(options || {}) }
+		const type = alertPopType(opts.type ?? opts.mode ?? opts.pop ?? (opts.show_alert ?? opts.showAlert), alertPopDefault)
+		delete opts.type
+		delete opts.mode
+		delete opts.pop
+		delete opts.showAlert
+		return answerCallbackQuery(idOrMessage, text, { ...opts, show_alert: ALERT_POP_TYPES[type] })
+	}
+	const getAlertPop = () => alertPopDefault
 	const groupsSeen = new Map() // remoteJid -> metadata ringkas grup yang pernah kelihatan
 	const chatsSeen = new Map()
 	const blocklist = new Set()
@@ -147,6 +185,11 @@ export const makeSocket = (config, onBot) => {
 		// true = pop-up. id dari buttonsResponseMessage.callbackQueryId.
 		answerCallbackQuery,
 		answerCbQuery: answerCallbackQuery,
+		// Pop 2 macam bisa diatur: 'atas' (toast) / 'tengah' (dialog).
+		// setAlertPop(m, teks, 'atas'|'tengah'|{ type, cache_time, url }),
+		// setAlertPop('atas') atur default saja, getAlertPop() baca default.
+		setAlertPop,
+		getAlertPop,
 		groupsSeen,
 		chatsSeen,
 		blocklist,
