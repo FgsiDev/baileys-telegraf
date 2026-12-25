@@ -15,9 +15,6 @@ export const makeChatsSocket = (config, onBot) => {
 			if (mod?.unpin) return tg().unpinChatMessage(parseTgChat(chat).chatId)
 			return true
 		},
-		archiveChat: async () => true,
-		unarchiveChat: async () => true,
-		star: async () => true,
 		addOrEditContact: unsupported('addOrEditContact'),
 		removeContact: unsupported('removeContact'),
 		addLabel: unsupported('addLabel'),
@@ -25,7 +22,6 @@ export const makeChatsSocket = (config, onBot) => {
 		removeChatLabel: unsupported('removeChatLabel'),
 		resyncAppState: async () => {},
 		fetchPrivacySettings: async () => ({}),
-		updatePrivacySetting: unsupported('updatePrivacySetting'),
-		setStatus: async status => sock.updateProfileStatus(status)
+		updatePrivacySetting: unsupported('updatePrivacySetting')
 	})
 }

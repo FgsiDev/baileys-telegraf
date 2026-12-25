@@ -1,7 +1,6 @@
 import { makeGroupsSocket } from './groups.js'
-import { parseTgChat, threadExtra } from '../WABinary/jid-utils.js'
-import { buttonsToKeyboard, formatWaText, richResponseText, unwrapWaMessage } from '../Utils/messages.js'
-import { downloadMediaMessage } from '../Utils/messages-media.js'
+import { parseTgChat } from '../WABinary/jid-utils.js'
+import { buttonsToKeyboard, formatWaText, unwrapWaMessage } from '../Utils/messages.js'
 import { chunk } from '../Utils/generics.js'
 
 // makeMessagesSocket — sendMessage / relayMessage sama kayak Baileys
@@ -13,11 +12,10 @@ export const makeMessagesSocket = (config, onBot) => {
 		return sock.telegram
 	}
 	const extra = (chat, options = {}) => ({
-		...threadExtra(chat, options),
+		...(sock.threads.get(String(options.quoted?.key?.id || '')) ? { message_thread_id: sock.threads.get(String(options.quoted.key.id)) } : {}),
 		...(options.quoted?.key?.id || options.quoted?.id
 			? { reply_parameters: { message_id: Number(options.quoted.key?.id || options.quoted.id) } }
 			: {}),
-		...(options.reply_markup ? { reply_markup: options.reply_markup } : {})
 	})
 	const mediaSource = v => {
 		if (!v) return v
@@ -26,10 +24,12 @@ export const makeMessagesSocket = (config, onBot) => {
 		if (v.source) return v
 		return v
 	}
-	const keyOf = (chat, sent) => ({
-		key: { remoteJid: chat, id: String(sent?.message_id || ''), fromMe: true, participant: sock.user?.id },
+	const keyOf = (chat, sent, message) => ({
+		key: { remoteJid: chat, fromMe: true, id: String(sent?.message_id || '') },
 		messageTimestamp: sent?.date || Math.floor(Date.now() / 1000),
-		raw: sent
+		pushName: sock.user?.name || '',
+		broadcast: false,
+		message: message || { conversation: sent?.text || sent?.caption || '' }
 	})
 
 	const sendText = async (chat, text, options = {}) => {
@@ -37,20 +37,13 @@ export const makeMessagesSocket = (config, onBot) => {
 		for (const part of chunk(String(text ?? '').match(/[\s\S]{1,4096}/g) || [''], 1)) {
 			last = await tg().sendMessage(parseTgChat(chat).chatId, formatWaText(part[0] ?? part), {
 				parse_mode: 'HTML',
-				...extra(chat, options)
+				...extra(chat, options),
+				...(options._keyboard ? { _keyboard: options._keyboard } : {})
 			})
 		}
 		return keyOf(chat, last)
 	}
 
-	const sendButtons = async (chat, content = {}, options = {}) => {
-		const text = [content.title, content.text, content.footer].filter(Boolean).join('\n\n')
-		const keyboard = buttonsToKeyboard(content.buttons || content.templateButtons || content.interactiveButtons || [])
-		if (content.image || content.video || content.document) {
-			return sendMessage(chat, { ...content, caption: text, reply_markup: keyboard }, options)
-		}
-		return sendText(chat, text || ' ', { ...options, reply_markup: keyboard })
-	}
 
 	const sendMessage = async (chat, content = {}, options = {}) => {
 		const chatId = parseTgChat(chat).chatId
@@ -90,34 +83,20 @@ export const makeMessagesSocket = (config, onBot) => {
 			}
 			return keyOf(chat, last)
 		}
-		if (content.album) return sendAlbumMessage(chat, content.album, options)
-		const keyboard =
-			content.reply_markup ||
-			buttonsToKeyboard(content.buttons || content.templateButtons || content.interactiveButtons || (content.sections ? [{ name: 'single_select', buttonParamsJson: JSON.stringify({ sections: content.sections }) }] : []))
+		const keyboard = buttonsToKeyboard(content.buttons || content.templateButtons || (content.sections ? [{ name: 'single_select', buttonParamsJson: JSON.stringify({ sections: content.sections }) }] : []))
 		const caption = content.caption || content.text || ''
-		const mediaEx = { ...ex, ...(keyboard ? { reply_markup: keyboard } : {}), ...(caption ? { caption: formatWaText(caption).slice(0, 1024), parse_mode: 'HTML' } : {}) }
+		const mediaEx = { ...ex, ...(keyboard || options._keyboard ? { _keyboard: keyboard || options._keyboard } : {}), ...(caption ? { caption: formatWaText(caption).slice(0, 1024), parse_mode: 'HTML' } : {}) }
 		if (content.image) return keyOf(chat, await tg().sendPhoto(chatId, mediaSource(content.image), mediaEx))
 		if (content.video) return keyOf(chat, await tg().sendVideo(chatId, mediaSource(content.video), mediaEx))
 		if (content.audio) return keyOf(chat, content.ptt ? await tg().sendVoice(chatId, mediaSource(content.audio), mediaEx) : await tg().sendAudio(chatId, mediaSource(content.audio), mediaEx))
 		if (content.document) return keyOf(chat, await tg().sendDocument(chatId, mediaSource(content.document), mediaEx))
 		if (content.sticker) return keyOf(chat, await tg().sendSticker(chatId, mediaSource(content.sticker), ex))
-		if (content.animation) return keyOf(chat, await tg().sendAnimation(chatId, mediaSource(content.animation), mediaEx))
-		const text = [content.title, content.text, content.footer].filter(Boolean).join('\n\n')
-		return sendText(chat, text, { ...options, reply_markup: keyboard })
+		return sendText(chat, content.text || '', { ...options, ...(keyboard ? { _keyboard: keyboard } : {}) })
 	}
 
-	const sendAlbumMessage = async (chat, medias = [], options = {}) => {
-		const group = medias.map(m => ({
-			type: m.video ? 'video' : 'photo',
-			media: mediaSource(m.video || m.image || m),
-			...(m.caption ? { caption: formatWaText(m.caption), parse_mode: 'HTML' } : {})
-		}))
-		const sent = await tg().sendMediaGroup(parseTgChat(chat).chatId, group, extra(chat, options))
-		return keyOf(chat, Array.isArray(sent) ? sent[0] : sent)
-	}
 
 	// relayMessage: proto WA (interactive/buttons/list/template/carousel/poll/
-	// lokasi/kontak/event/invite/richResponse/media) -> format Telegram.
+	// lokasi/kontak/event/invite/media) -> format Telegram.
 	const relayMessage = async (chat, message, options = {}) => {
 		const m = unwrapWaMessage(message)
 		const chatId = parseTgChat(chat).chatId
@@ -126,7 +105,7 @@ export const makeMessagesSocket = (config, onBot) => {
 			const text = m.conversation || m.extendedTextMessage.text || ''
 			const ad = m.extendedTextMessage?.contextInfo?.externalAdReply
 			const keyboard = ad?.sourceUrl ? { inline_keyboard: [[{ text: ad.title || 'Sumber', url: ad.sourceUrl }]] } : undefined
-			return sendText(chat, text, { ...options, reply_markup: keyboard })
+			return sendText(chat, text, { ...options, _keyboard: keyboard })
 		}
 		const interactive = m.interactiveMessage || m.buttonsMessage || m.templateMessage?.hydratedTemplate || m.listMessage
 		if (interactive) {
@@ -148,9 +127,9 @@ export const makeMessagesSocket = (config, onBot) => {
 			const text = [title, body, footer].filter(Boolean).join('\n\n')
 			if (header.imageMessage?.url || header.videoMessage?.url || header.documentMessage?.url) {
 				const kind = header.imageMessage ? 'image' : header.videoMessage ? 'video' : 'document'
-				return sendMessage(chat, { [kind]: { url: header[`${kind}Message`].url }, caption: text, reply_markup: keyboard }, options)
+				return sendMessage(chat, { [kind]: { url: header[`${kind}Message`].url }, caption: text }, { ...options, _keyboard: keyboard })
 			}
-			return sendText(chat, text || ' ', { ...options, reply_markup: keyboard })
+			return sendText(chat, text || ' ', { ...options, _keyboard: keyboard })
 		}
 		const poll = m.pollCreationMessage || m.pollCreationMessageV2 || m.pollCreationMessageV3 || m.pollCreationMessageV6
 		if (poll) {
@@ -168,7 +147,7 @@ export const makeMessagesSocket = (config, onBot) => {
 			const g = m.groupInviteMessage
 			return sendText(chat, g.caption || g.groupName || 'Undangan grup', {
 				...options,
-				reply_markup: g.inviteCode ? { inline_keyboard: [[{ text: 'Gabung', url: `https://chat.whatsapp.com/${g.inviteCode}` }]] } : undefined
+				_keyboard: g.inviteCode ? { inline_keyboard: [[{ text: 'Gabung', url: `https://chat.whatsapp.com/${g.inviteCode}` }]] } : undefined
 			})
 		}
 		if (m.eventMessage || m.eventInviteMessage) {
@@ -187,7 +166,6 @@ export const makeMessagesSocket = (config, onBot) => {
 			await tg().pinChatMessage(chatId, Number(m.pinInChatMessage.key?.id))
 			return keyOf(chat, {})
 		}
-		if (m.richResponseMessage) return sendText(chat, richResponseText(m.richResponseMessage), options)
 		for (const kind of ['image', 'video', 'audio', 'document', 'sticker']) {
 			const inner = m[`${kind}Message`]
 			if (inner) {
@@ -208,20 +186,6 @@ export const makeMessagesSocket = (config, onBot) => {
 			let last
 			for (const m of messages || []) last = await relayMessage(chat, m, options)
 			return last
-		},
-		sendButtons,
-		sendInteractiveMessage: sendButtons,
-		sendPollMessage: (chat, poll, options = {}) => sendMessage(chat, { poll }, options),
-		sendAlbumMessage,
-		sendGroupV4Invite: async (chat, invite, options = {}) =>
-			sendText(chat, invite?.caption || 'Undangan grup', {
-				...options,
-				reply_markup: invite?.inviteCode ? { inline_keyboard: [[{ text: 'Gabung', url: `https://chat.whatsapp.com/${invite.inviteCode}` }]] } : undefined
-			}),
-		sendMessageMetaAI: (chat, text, options = {}) => sendText(chat, text, options),
-		sendMessageMetaAIV2: (chat, text, options = {}) => sendText(chat, text, options),
-		sendSticker: (chat, sticker, options = {}) => sendMessage(chat, { sticker }, options),
-		downloadMediaMessage: message => downloadMediaMessage(message, sock.telegram),
-		downloadAndSaveMediaMessage: async message => downloadMediaMessage(message, sock.telegram)
+		}
 	})
 }

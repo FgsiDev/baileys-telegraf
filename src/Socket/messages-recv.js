@@ -1,63 +1,111 @@
 import { makeMessagesSocket } from './messages-send.js'
-import { serializeTelegramMessage, isServiceMessage } from '../Utils/decode-wa-message.js'
+import { decodeTelegramMessage, isServiceMessage } from '../Utils/decode-wa-message.js'
 import { tgRemoteJid } from '../WABinary/jid-utils.js'
 import { decodeCallback } from '../Utils/messages.js'
 
-// makeMessagesRecvSocket — sama kayak Baileys src/Socket/messages-recv.ts:
-// pesan masuk di-emit ke conn.ev dengan nama event yang sama.
-// Config cuma token + allowedUpdates: tidak ada slash-command
-// registration, platformText, owner, atau prefix di sini. Pesan
-// (termasuk /start dan tombol callback) diteruskan apa adanya,
-// handler/simple.js yang mutusin.
+// makeMessagesRecvSocket — sama kayak Baileys src/Socket/messages-recv.ts.
+// Update Telegram diterjemahkan jadi event BaileysEventMap
+// WhiskeySockets/Baileys, nama + bentuk payload-nya sama:
+// connection.update, creds.update, chats.upsert, contacts.upsert,
+// messages.upsert, messages.update, messages.reaction,
+// groups.upsert, groups.update, group-participants.update,
+// chats.delete. Pesan di messages.upsert itu WAMessage mentah.
 export const makeMessagesRecvSocket = config => {
 	const attach = bot => {
-		const handle = async (msg, type = 'notify') => {
+		const handle = msg => {
 			if (!msg?.chat) return
-			if (msg.forum_topic_created?.name) sock.topicNames.set(`${msg.chat.id}:${msg.message_thread_id}`, msg.forum_topic_created.name)
+			// Topic forum: thread dicatat internal socket (bukan di
+			// WAMessage), supaya balasan { quoted } masuk topic yang sama.
+			if (msg.message_thread_id) sock.threads.set(String(msg.message_id), msg.message_thread_id)
 			if (isServiceMessage(msg)) {
+				const id = tgRemoteJid(msg.chat)
 				if (msg.new_chat_members?.length) {
-					sock.ev.emit('group.join-request', { id: tgRemoteJid(msg.chat), participants: msg.new_chat_members.map(u => `${u.id}@telegram`) })
+					sock.ev.emit('group-participants.update', {
+						id,
+						author: `${msg.from?.id ?? msg.chat.id}@telegram`,
+						participants: msg.new_chat_members.map(u => `${u.id}@telegram`),
+						action: 'add'
+					})
 				}
+				if (msg.left_chat_member) {
+					sock.ev.emit('group-participants.update', {
+						id,
+						author: `${msg.from?.id ?? msg.chat.id}@telegram`,
+						participants: [`${msg.left_chat_member.id}@telegram`],
+						action: 'remove'
+					})
+				}
+				if (msg.new_chat_title) sock.ev.emit('groups.update', [{ id, subject: msg.new_chat_title }])
 				return
 			}
-			const m = serializeTelegramMessage(msg, {
-				downloadFile: sock.downloadFile,
-				reply: (chat, content, opts) => sock.sendMessage(chat, typeof content === 'string' ? { text: content } : content, opts)
-			})
-			m.topicName = sock.topicNames.get(`${msg.chat.id}:${msg.message_thread_id}`) || ''
-			sock.ev.emit('messages.upsert', { messages: [m], type })
-			sock.ev.emit('chats.upsert', [{ id: m.chat, name: m.chatTitle }])
-			if (m.sender) sock.ev.emit('contacts.upsert', [{ id: m.sender, name: m.pushName }])
+			const m = decodeTelegramMessage(msg)
+			sock.ev.emit('messages.upsert', { messages: [m], type: 'notify' })
+			sock.ev.emit('chats.upsert', [{
+				id: m.key.remoteJid,
+				name: msg.chat.title || m.pushName || '',
+				conversationTimestamp: m.messageTimestamp,
+				unreadCount: 0
+			}])
+			const contactId = m.key.participant || m.key.remoteJid
+			sock.ev.emit('contacts.upsert', [{ id: contactId, name: m.pushName, notify: m.pushName }])
 		}
 		bot.on('message', ctx => handle(ctx.message))
 		bot.on('edited_message', ctx => {
-			const m = serializeTelegramMessage(ctx.editedMessage || ctx.message, { downloadFile: sock.downloadFile })
-			sock.ev.emit('messages.update', [{ key: m.key, update: { message: m.message } }])
+			const m = decodeTelegramMessage(ctx.editedMessage || ctx.message)
+			sock.ev.emit('messages.update', [{ key: m.key, update: { message: m.message, messageTimestamp: m.messageTimestamp } }])
 		})
 		bot.on('callback_query', async ctx => {
-			const data = decodeCallback(ctx.callbackQuery?.data || '')
-			if (data.startsWith('section:')) {
-				await ctx.answerCbQuery(data.replace('section:', ''), { show_alert: true }).catch(() => {})
-				return
-			}
 			await ctx.answerCbQuery().catch(() => {})
-			const msg = ctx.callbackQuery?.message
+			const cb = ctx.callbackQuery
+			const msg = cb?.message
 			if (!msg) return
-			// Callback diteruskan apa adanya, tanpa ditambah prefix.
-			await handle({ ...msg, message_id: msg.message_id, from: ctx.callbackQuery.from, text: data })
+			if (msg.message_thread_id) sock.threads.set(String(msg.message_id), msg.message_thread_id)
+			// Tombol ditekan = buttonsResponseMessage, sama kayak WhatsApp.
+			const data = decodeCallback(cb.data || '')
+			const isGroup = ['group', 'supergroup'].includes(msg.chat.type)
+			const m = {
+				key: {
+					remoteJid: tgRemoteJid(msg.chat),
+					fromMe: false,
+					id: String(msg.message_id || ''),
+					...(isGroup ? { participant: `${cb.from?.id}@telegram` } : {})
+				},
+				messageTimestamp: Math.floor(Date.now() / 1000),
+				pushName: [cb.from?.first_name, cb.from?.last_name].filter(Boolean).join(' ') || cb.from?.username || '',
+				broadcast: false,
+				message: {
+					buttonsResponseMessage: {
+						selectedButtonId: data,
+						selectedDisplayText: data,
+						type: 1,
+						contextInfo: {
+							stanzaId: String(msg.message_id || ''),
+							participant: `${msg.from?.id ?? msg.chat.id}@telegram`,
+							remoteJid: tgRemoteJid(msg.chat),
+							quotedMessage: decodeTelegramMessage(msg).message
+						}
+					}
+				}
+			}
+			sock.ev.emit('messages.upsert', { messages: [m], type: 'notify' })
 		})
 		bot.on('message_reaction', ctx => {
 			const r = ctx.messageReaction || ctx.update?.message_reaction
 			if (!r) return
+			const key = { remoteJid: tgRemoteJid(r.chat), fromMe: false, id: String(r.message_id) }
 			sock.ev.emit('messages.reaction', [{
-				key: { remoteJid: tgRemoteJid(r.chat), id: String(r.message_id), participant: `${r.user?.id}@telegram`, platform: 'telegram' },
-				reaction: { text: r.new_reaction?.[0]?.emoji || '', key: { remoteJid: tgRemoteJid(r.chat), id: String(r.message_id) } }
+				key,
+				reaction: { text: r.new_reaction?.[0]?.emoji || '', key, senderTimestampMs: Date.now() }
 			}])
 		})
-		bot.on('my_chat_member', async ctx => {
+		bot.on('my_chat_member', ctx => {
 			const u = ctx.myChatMember || ctx.update?.my_chat_member
-			if (u?.new_chat_member?.status === 'member' || u?.new_chat_member?.status === 'administrator') {
-				sock.ev.emit('groups.upsert', [{ id: tgRemoteJid(u.chat), subject: u.chat.title || '' }])
+			if (!u?.chat) return
+			const status = u.new_chat_member?.status
+			if (status === 'member' || status === 'administrator') {
+				sock.ev.emit('groups.upsert', [{ id: tgRemoteJid(u.chat), subject: u.chat.title || '', participants: [] }])
+			} else if (status === 'left' || status === 'kicked') {
+				sock.ev.emit('chats.delete', [tgRemoteJid(u.chat)])
 			}
 		})
 	}

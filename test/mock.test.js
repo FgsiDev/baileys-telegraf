@@ -25,7 +25,7 @@ export class Telegraf {
 		this.calls = []
 		const calls = this.calls
 		this.telegram = new Proxy({
-			getMe: async () => ({ id: 1, first_name: 'Mila', username: 'milaait_bot' }),
+			getMe: async () => ({ id: 1, first_name: 'Bot', username: 'test_bot' }),
 			getChat: async () => ({ id: -1001, title: 'Grup', is_forum: true, invite_link: 'https://t.me/+abc' }),
 			getChatAdministrators: async () => [{ status: 'creator', user: { id: 999, first_name: 'Fgsi' } }],
 			getFileLink: async () => 'data:,x'
@@ -65,7 +65,7 @@ test('config cuma token + allowedUpdates, opsi lain dibuang', () => {
 	})
 })
 
-test('adapters:[telegrafB] + conn.ev messages.upsert, tanpa owner/prefix', async () => {
+test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async () => {
 	const { default: makeSocket, TelegrafAdapter: Adapter } = await loadWithStub()
 	const telegrafB = new Adapter({ token: 'x', allowedUpdates: ['message', 'callback_query'], ownerIds: [999], prefixes: ['.'] })
 	const conn = makeSocket({ adapters: [telegrafB], ownerIds: [999], public: true })
@@ -87,41 +87,38 @@ test('adapters:[telegrafB] + conn.ev messages.upsert, tanpa owner/prefix', async
 		chat: { id: -1001, title: 'Grup', type: 'supergroup', is_forum: true },
 		message_thread_id: 217,
 		is_topic_message: true,
-		text: '/menu@milaait_bot halo',
+		text: '/menu@test_bot halo',
 		reply_to_message: { message_id: 217, forum_topic_created: { name: 'Bot Test' }, chat: { id: -1001, type: 'supergroup' } }
 	} })
 	const m = seen.find(x => x?.key)
-	assert.equal(m.chat, '-1001@g.us')
-	assert.equal(m.key.remoteJid, '-1001@g.us')
-	assert.equal(m.key.platform, 'telegram')
-	assert.equal(m.key.threadId, 217)
-	assert.equal(m.message.extendedTextMessage.text, '/menu halo')
-	assert.equal(m.body, '/menu halo')
+	// WAMessage mentah gaya WhiskeySockets: cuma field Baileys, tidak lebih
+	assert.deepEqual(Object.keys(m).sort(), ['broadcast', 'key', 'message', 'messageTimestamp', 'pushName'])
+	assert.deepEqual(m.key, { remoteJid: '-1001@g.us', fromMe: false, id: '7', participant: '-1001@telegram' })
+	// teks apa adanya, tidak dibersihkan/diparsing adapter
+	assert.deepEqual(m.message, { conversation: '/menu@test_bot halo' })
 	assert.equal(m.pushName, 'Grup')
-	// tanpa owner/prefix: field-nya memang tidak ada, handler yang parsing
-	for (const k of ['isOwner', 'isPublicChat', 'prefix', 'command', 'cmd', 'args', 'text']) {
+	for (const k of ['body', 'chat', 'sender', 'quoted', 'reply', 'download', 'isGroup', 'isAdmin', 'isBot', 'platform', 'raw', 'prefix', 'command']) {
 		assert.equal(k in m, false, k)
-		assert.equal(k in m.key, false, `key.${k}`)
 	}
-	assert.equal(m.isAnonymousAdmin, true)
-	assert.equal(m.isBot, false)
-	assert.equal(m.quoted, undefined)
-	assert.equal(typeof m.download, 'function')
-	await m.reply('*halo*')
-	await conn.sendButtons(m.chat, { text: 'pilih', buttons: [{ name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: 'Buka', url: 'https://fgsi.loc.cc' }) }] })
-	await conn.relayMessage(m.chat, { pollCreationMessage: { name: 'gas?', options: [{ optionName: 'ya' }, { optionName: 'gk' }] } })
-	assert.equal(await conn.groupInviteCode(m.chat), 'https://t.me/+abc')
-	const meta = await conn.groupMetadata(m.chat)
+	assert.equal(conn.sendButtons, undefined)
+	assert.equal(conn.sendMessageMetaAI, undefined)
+	const sent = await conn.sendMessage(m.key.remoteJid, { text: '*halo*', buttons: [{ name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: 'Buka', url: 'https://example.com' }) }] }, { quoted: m })
+	assert.deepEqual(Object.keys(sent).sort(), ['broadcast', 'key', 'message', 'messageTimestamp', 'pushName'])
+	// balasan masuk topic yang sama lewat catatan internal socket
+	assert.ok(bot.calls.some(c => c[0] === 'sendMessage' && c[3]?.message_thread_id === 217 && String(c[2]).includes('<b>halo</b>')))
+	await conn.relayMessage(m.key.remoteJid, { pollCreationMessage: { name: 'gas?', options: [{ optionName: 'ya' }, { optionName: 'gk' }] } })
+	assert.equal(await conn.groupInviteCode(m.key.remoteJid), 'https://t.me/+abc')
+	const meta = await conn.groupMetadata(m.key.remoteJid)
 	assert.equal(meta.participants[0].admin, 'superadmin')
-	assert.ok(bot.calls.some(c => c[0] === 'sendMessage' && String(c[2]).includes('<b>halo</b>')))
+	assert.equal('isForum' in meta, false)
 	assert.ok(bot.calls.some(c => c[0] === 'sendPoll'))
 	assert.ok(!bot.calls.some(c => c[0] === 'setMyCommands'))
-	// callback diteruskan apa adanya, tanpa ditambah prefix
+	// tombol ditekan = buttonsResponseMessage mentah
 	await bot.handlers.callback_query({
 		callbackQuery: { data: 'menu', from: { id: 999, first_name: 'Fgsi' }, message: { message_id: 9, chat: { id: -1001, type: 'supergroup' } } },
 		answerCbQuery: async () => {}
 	})
-	assert.equal(seen.filter(x => x?.key).at(-1).body, 'menu')
+	assert.equal(seen.filter(x => x?.key).at(-1).message.buttonsResponseMessage.selectedButtonId, 'menu')
 	await assert.rejects(() => conn.query({}), /tidak didukung/)
 })
 

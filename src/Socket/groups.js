@@ -1,5 +1,5 @@
 import { makeChatsSocket } from './chats.js'
-import { parseTgChat, tgRemoteJid, threadExtra } from '../WABinary/jid-utils.js'
+import { parseTgChat, tgRemoteJid } from '../WABinary/jid-utils.js'
 
 // makeGroupsSocket — sama kayak Baileys src/Socket/groups.ts.
 export const makeGroupsSocket = (config, onBot) => {
@@ -17,21 +17,18 @@ export const makeGroupsSocket = (config, onBot) => {
 		const admins = await tg().getChatAdministrators(chatId).catch(() => [])
 		const participants = admins.map(a => ({
 			id: `${a.user.id}@telegram`,
-			admin: a.status === 'creator' ? 'superadmin' : 'admin',
-			name: [a.user.first_name, a.user.last_name].filter(Boolean).join(' ')
+			admin: a.status === 'creator' ? 'superadmin' : 'admin'
 		}))
 		const meta = {
 			id: tgRemoteJid(chatId),
 			subject: info.title || '',
-			desc: info.description || '',
-			owner: participants.find(p => p.admin === 'superadmin')?.id,
-			participants,
+			subjectOwner: participants.find(p => p.admin === 'superadmin')?.id,
 			size: info.member_count,
-			isForum: !!info.is_forum,
-			inviteLink: info.invite_link,
-			username: info.username,
+			owner: participants.find(p => p.admin === 'superadmin')?.id,
+			desc: info.description || '',
+			restrict: false,
 			announce: false,
-			restrict: false
+			participants
 		}
 		cache.set(chatId, meta)
 		setTimeout(() => cache.delete(chatId), 60_000).unref?.()
@@ -84,21 +81,6 @@ export const makeGroupsSocket = (config, onBot) => {
 			throw new Error('groupAcceptInvite tidak didukung Bot API Telegram')
 		},
 		groupRequestParticipantsList: async () => [],
-		groupRequestParticipantsUpdate: async () => [],
-		// Forum topic (bot harus admin + Manage Topics)
-		createForumTopic: async (chat, name, options = {}) => {
-			const topic = await tg().createForumTopic(parseTgChat(chat).chatId, name, options)
-			return { ...topic, chat: tgRemoteJid(parseTgChat(chat).chatId), threadId: topic.message_thread_id, tgChat: `tg:${parseTgChat(chat).chatId}:${topic.message_thread_id}` }
-		},
-		editForumTopic: async (chat, name) => tg().editForumTopic(parseTgChat(chat).chatId, threadExtra(chat).message_thread_id, { name }),
-		closeForumTopic: async chat => tg().closeForumTopic(parseTgChat(chat).chatId, threadExtra(chat).message_thread_id),
-		reopenForumTopic: async chat => tg().reopenForumTopic(parseTgChat(chat).chatId, threadExtra(chat).message_thread_id),
-		deleteForumTopic: async chat => tg().deleteForumTopic(parseTgChat(chat).chatId, threadExtra(chat).message_thread_id),
-		unpinAllForumTopicMessages: async chat => tg().unpinAllForumTopicMessages(parseTgChat(chat).chatId, threadExtra(chat).message_thread_id),
-		editGeneralForumTopic: async (chat, name) => tg().editGeneralForumTopic(parseTgChat(chat).chatId, name),
-		closeGeneralForumTopic: async chat => tg().closeGeneralForumTopic(parseTgChat(chat).chatId),
-		reopenGeneralForumTopic: async chat => tg().reopenGeneralForumTopic(parseTgChat(chat).chatId),
-		hideGeneralForumTopic: async chat => tg().hideGeneralForumTopic(parseTgChat(chat).chatId),
-		unhideGeneralForumTopic: async chat => tg().unhideGeneralForumTopic(parseTgChat(chat).chatId)
+		groupRequestParticipantsUpdate: async () => []
 	})
 }

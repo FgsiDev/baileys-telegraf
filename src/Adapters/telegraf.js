@@ -1,19 +1,12 @@
-// Adapter Telegraf — dibuat sebagai instance, lalu dihubungkan ke
-// makeWASocket (WhatsApp) atau makeWASocket adapter ini sendiri:
+// Adapter Telegraf — instance dibuat dulu, lalu dihubungkan ke
+// makeWASocket lewat opsi adapters:
 //
 //   const telegrafB = new TelegrafAdapter({ token })
-//   const conn = makeWASocket({ auth, adapters: [telegrafB] })
+//   const conn = makeWASocket({ adapters: [telegrafB] })
 //
-// Config cuma token + allowedUpdates. Tanpa owner, tanpa prefix,
-// tanpa public/commands/plugins/platformText — opsi lain yang
-// dikasih dibuang, tidak disimpan. Owner/prefix itu urusan
-// handler/simple.js, adapter cuma kasih pesan raw format WhatsApp.
-// Di fork Baileys fgsi itu WhatsApp + Telegram satu conn; di repo ini
-// (tanpa WhatsApp) conn-nya Telegram saja. Dua-duanya event + function
-// sama kayak Baileys, pesan masuk raw bentuk WAMessage, jadi
-// serialize/simple.js lama jalan tanpa konfigurasi platform.
-// Adapter lain (discord, dst) tinggal ikut bentuk yang sama:
-// { name, platform, options, apply(config) }
+// Config cuma token + allowedUpdates, opsi lain dibuang.
+// conn.ev event-nya sama kayak WhiskeySockets/Baileys dan pesan
+// masuknya WAMessage mentah, tanpa field tambahan apa pun.
 export class TelegrafAdapter {
 	constructor(options = {}) {
 		this.name = 'telegraf'
@@ -23,7 +16,6 @@ export class TelegrafAdapter {
 		if (options.allowedUpdates !== undefined) this.options.allowedUpdates = options.allowedUpdates
 	}
 	apply(config = {}) {
-		// Yang diteruskan cuma token + allowedUpdates, sisanya dibuang.
 		const out = { platform: 'telegram' }
 		const token = this.options.token ?? config.token
 		const allowedUpdates = this.options.allowedUpdates ?? config.allowedUpdates
@@ -34,7 +26,6 @@ export class TelegrafAdapter {
 }
 export const BaileysTelegraf = TelegrafAdapter
 export const TelegrafB = TelegrafAdapter
-// Factory tetap jalan: adapters: [telegraf] / [telegraf({ token })]
 export const telegraf = options => new TelegrafAdapter(options || {})
 telegraf.adapterName = 'telegraf'
 export default telegraf

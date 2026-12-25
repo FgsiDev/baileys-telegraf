@@ -72,11 +72,6 @@ export const buttonsToKeyboard = buttons => {
 	return rows.length ? { inline_keyboard: rows } : undefined
 }
 
-export const richResponseText = message => {
-	const subs = message?.submessages || []
-	const texts = subs.map(s => s?.messageText || s?.text || '').filter(Boolean)
-	return texts.join('\n')
-}
 
 export const unwrapWaMessage = message => {
 	let m = message || {}

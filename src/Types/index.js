@@ -1,22 +1,24 @@
 /**
- * Tipe (JSDoc) — nama & bentuknya meniru Baileys 1:1, isinya Telegram.
- * Config adapter cuma token + allowedUpdates, tidak ada yang lain.
+ * Bentuknya meniru WhiskeySockets/Baileys. Config cuma token +
+ * allowedUpdates.
  * @typedef {Object} UserFacingSocketConfig
- * @property {Array} [adapters] mis. [telegrafB] / [telegraf({ token })]
- * @property {string} [token] token bot dari @BotFather
- * @property {Array<string>} [allowedUpdates] diteruskan ke bot.launch()
+ * @property {Array} [adapters]
+ * @property {string} [token]
+ * @property {Array<string>} [allowedUpdates]
  *
  * @typedef {Object} WAMessageKey
- * @property {string} remoteJid  '<chat_id>@g.us' (grup) / '<chat_id>@telegram' (pribadi)
- * @property {string} id
+ * @property {string} remoteJid '<chat_id>@g.us' / '<chat_id>@telegram'
  * @property {boolean} fromMe
- * @property {string} [participant] '<user_id>@telegram'
+ * @property {string} id
+ * @property {string} [participant] '<user_id>@telegram', grup saja
  *
  * @typedef {Object} WAMessage
  * @property {WAMessageKey} key
- * @property {Object} message    conversation / extendedTextMessage / imageMessage / dst
  * @property {number} messageTimestamp
- * @property {string} [pushName]
+ * @property {string} pushName
+ * @property {boolean} broadcast
+ * @property {Object} message conversation / extendedTextMessage /
+ *   imageMessage / buttonsResponseMessage / dst
  */
 export const WA_MESSAGE_STUB_TYPE = { GROUP_CREATE: 1, GROUP_PARTICIPANT_ADD: 27, GROUP_PARTICIPANT_LEAVE: 28 }
 export const ALL_WA_PATCH_NAMES = []
