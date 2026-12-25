@@ -85,6 +85,11 @@ test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async ()
 	assert.deepEqual(bot.launchOpts, { allowedUpdates: ['message', 'callback_query'], dropPendingUpdates: true })
 	assert.equal(conn.user.id, '1@telegram')
 	assert.equal(conn.registerSlashCommands, undefined)
+	// slash command: setMyCommands diteruskan ke Bot API, scope owner ikut
+	await conn.setMyCommands([{ command: 'menu', description: 'Menu' }])
+	await conn.setMyCommands([{ command: 'eval', description: 'Owner' }], { type: 'chat', chat_id: 999 })
+	assert.ok(bot.calls.some(c => c[0] === 'setMyCommands' && c[1][0].command === 'menu' && c[2] === undefined))
+	assert.ok(bot.calls.some(c => c[0] === 'setMyCommands' && c[1][0].command === 'eval' && c[2]?.scope?.chat_id === 999))
 	// admin anonim di topic
 	await bot.handlers.message({ message: {
 		message_id: 7,
@@ -142,7 +147,8 @@ test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async ()
 	assert.equal(meta.participants[0].admin, 'superadmin')
 	assert.equal('isForum' in meta, false)
 	assert.ok(bot.calls.some(c => c[0] === 'sendPoll'))
-	assert.ok(!bot.calls.some(c => c[0] === 'setMyCommands'))
+	// library tidak daftar slash sendiri: cuma 2 panggilan manual di atas
+	assert.equal(bot.calls.filter(c => c[0] === 'setMyCommands').length, 2)
 	// tombol ditekan = buttonsResponseMessage mentah
 	await bot.handlers.callback_query({
 		callbackQuery: { data: 'menu', from: { id: 999, first_name: 'Fgsi' }, message: { message_id: 9, chat: { id: -1001, type: 'supergroup' } } },

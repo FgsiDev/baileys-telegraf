@@ -63,6 +63,10 @@ conn.on('messages.upsert', async ({ messages }) => {
 })
 
 await conn.launch()
+
+// Slash command Telegram (menu "/"): daftarkan sesudah launch.
+// Scope opsional, mis. { type: 'chat', chat_id } buat owner saja.
+await conn.setMyCommands([{ command: 'menu', description: 'Menu' }])
 ```
 
 Alamat: grup `'<chat_id>@g.us'` (chat_id Telegram negatif), pribadi

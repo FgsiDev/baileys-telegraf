@@ -134,6 +134,15 @@ export const makeSocket = (config, onBot) => {
 			const link = await telegram().getFileLink(fileId)
 			return String(link)
 		},
+		// Slash command Telegram (menu "/"): diteruskan apa adanya ke
+		// Bot API setMyCommands. commands = [{ command, description }],
+		// scope opsional mis. { type: 'chat', chat_id } buat owner saja.
+		setMyCommands: async (commands, scope) =>
+			telegram().setMyCommands(commands, scope ? { scope } : undefined),
+		getMyCommands: async scope =>
+			telegram().getMyCommands(scope ? { scope } : undefined),
+		deleteMyCommands: async scope =>
+			telegram().deleteMyCommands(scope ? { scope } : undefined),
 		updateProfileName: async name => telegram().setMyName(name),
 		updateProfileStatus: async status => telegram().setMyShortDescription(String(status).slice(0, 120)),
 		updateProfilePicture: unsupported('updateProfilePicture'),
