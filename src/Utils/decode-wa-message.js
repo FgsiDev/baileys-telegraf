@@ -1,4 +1,4 @@
-import { tgChatWithThread } from '../WABinary/jid-utils.js'
+import { tgChatWithThread, tgRemoteJid } from '../WABinary/jid-utils.js'
 
 // Pesan Telegram -> WAMessage bentuk Baileys (+ field m.* buat handler bot).
 const SERVICE_KEYS = [
@@ -34,19 +34,21 @@ export const serializeTelegramMessage = (msg, ctx = {}) => {
 	const chat = msg.chat || {}
 	const isGroup = ['group', 'supergroup'].includes(chat.type)
 	const threadId = msg.message_thread_id || undefined
-	const remoteJid = tgChatWithThread(`tg:${chat.id}`, msg.is_topic_message ? threadId : undefined)
+	const remoteJid = tgRemoteJid(chat)
+	const tgChat = tgChatWithThread(`tg:${chat.id}`, msg.is_topic_message ? threadId : undefined)
 	const isAnonymousAdmin = isGroup && !!msg.sender_chat && String(msg.sender_chat.id) === String(chat.id)
 	const senderId = isAnonymousAdmin ? chat.id : msg.from?.id ?? chat.id
 	const sender = `${senderId}@telegram`
 	const ownerIds = new Set((config.ownerIds || []).map(String))
 	const isOwner = ownerIds.has(String(msg.from?.id)) || (isAnonymousAdmin && config.anonymousAdminOwner === true)
 	const media = mediaOf(msg)
-	const body = bodyOf(msg)
+	// Slash grup datang '/menu@NamaBot': raw WA-nya dibersihkan sekalian
+	const body = bodyOf(msg).replace(/^(\/[a-zA-Z0-9_]+)@[A-Za-z0-9_]+/, '$1')
 	const prefixes = config.prefixes || ['.', '!', '#', '/', '+']
 	let prefix = ''
 	let command = ''
 	let args = []
-	const clean = body.replace(/^(\/[a-zA-Z0-9_]+)@[A-Za-z0-9_]+/, '$1')
+	const clean = body
 	for (const p of prefixes) {
 		if (clean.startsWith(p) && clean.length > p.length) {
 			prefix = p
@@ -67,16 +69,28 @@ export const serializeTelegramMessage = (msg, ctx = {}) => {
 				: type === 'pollCreationMessage'
 					? { name: msg.poll.question, options: (msg.poll.options || []).map(o => ({ optionName: o.text })) }
 					: undefined
-	const message = media || inner ? { [type]: inner } : body ? { conversation: body } : {}
 	const quotedMsg = isServiceMessage(msg.reply_to_message) ? null : msg.reply_to_message || msg.external_reply || null
 	let quoted
+	let contextInfo
 	if (quotedMsg) {
 		const qMedia = mediaOf(quotedMsg)
 		const qBody = bodyOf(quotedMsg)
+		const qSender = `${quotedMsg.from?.id ?? chat.id}@telegram`
+		const quotedMessage = qMedia
+			? { [qMedia.type]: { caption: quotedMsg.caption || '', mimetype: qMedia.mimetype, fileName: qMedia.fileName, url: qMedia.fileId } }
+			: { extendedTextMessage: { text: qBody } }
+		// contextInfo persis WhatsApp: serialize/simple.js lama membaca
+		// quoted dari sini, tanpa tahu ini Telegram.
+		contextInfo = {
+			stanzaId: String(quotedMsg.message_id || ''),
+			participant: qSender,
+			remoteJid,
+			quotedMessage
+		}
 		quoted = {
-			key: { remoteJid, id: String(quotedMsg.message_id || ''), fromMe: !!quotedMsg.from?.is_bot, participant: `${quotedMsg.from?.id ?? chat.id}@telegram` },
-			message: qMedia ? { [qMedia.type]: { caption: quotedMsg.caption || '', mimetype: qMedia.mimetype, fileName: qMedia.fileName, url: qMedia.fileId } } : { conversation: qBody },
-			sender: `${quotedMsg.from?.id ?? chat.id}@telegram`,
+			key: { remoteJid, id: String(quotedMsg.message_id || ''), fromMe: !!quotedMsg.from?.is_bot, participant: qSender, platform: 'telegram', ...(threadId ? { threadId } : {}) },
+			message: quotedMessage,
+			sender: qSender,
 			body: qBody,
 			isMedia: !!qMedia,
 			mimetype: qMedia?.mimetype || '',
@@ -84,15 +98,29 @@ export const serializeTelegramMessage = (msg, ctx = {}) => {
 			download: async () => (qMedia && downloadFile ? downloadFile(qMedia.fileId) : null)
 		}
 	}
+	const mentionedJid = (msg.entities || [])
+		.filter(e => e.type === 'text_mention' && e.user?.id)
+		.map(e => `${e.user.id}@telegram`)
+	if (mentionedJid.length) contextInfo = { ...(contextInfo || {}), mentionedJid }
+	// Raw bentuk WAMessage Baileys: text jadi extendedTextMessage,
+	// media jadi <type>Message + contextInfo, sama kayak WhatsApp.
+	const message =
+		media || inner
+			? { [type]: { ...inner, ...(contextInfo ? { contextInfo } : {}) } }
+			: { extendedTextMessage: { text: body, ...(contextInfo ? { contextInfo } : {}) } }
 	const m = {
-		key: { remoteJid, id: String(msg.message_id || ''), fromMe: false, participant: sender, ...(threadId ? { threadId, message_thread_id: threadId } : {}) },
-		message,
+		// Metadata platform nempel di key: serialize lama menyalin key
+		// apa adanya, jadi handler tetap bisa baca m.key.platform dll
+		// tanpa serialize-nya diubah.
+		key: { remoteJid, id: String(msg.message_id || ''), fromMe: false, participant: sender, platform: 'telegram', chatId: String(chat.id), isAnonymousAdmin, isOwner, isPublicChat: config.public === true, ...(threadId ? { threadId, message_thread_id: threadId } : {}) },
 		messageTimestamp: msg.date || Math.floor(Date.now() / 1000),
 		pushName: isAnonymousAdmin ? msg.sender_chat?.title || chat.title || 'Admin grup' : [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || msg.from?.username || '',
+		message,
 		// field handler bot (sama kayak serialize MilaAIT)
 		id: String(msg.message_id || ''),
 		chat: remoteJid,
-		baseChat: `tg:${chat.id}`,
+		baseChat: remoteJid,
+		tgChat,
 		chatId: String(chat.id),
 		threadId,
 		messageThreadId: threadId,

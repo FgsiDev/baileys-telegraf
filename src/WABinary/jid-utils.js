@@ -1,20 +1,41 @@
-// jid-utils versi Telegram: alamat chat 'tg:<chat_id>[:<thread_id>]',
-// user '<user_id>@telegram'. Nama function sama kayak Baileys.
+// jid-utils versi Telegram. Alamat dibuat bentuk WhatsApp supaya
+// serialize/simple.js bot lama jalan tanpa konfigurasi platform:
+//   grup    '<chat_id>@g.us'        (chat_id Telegram negatif)
+//   pribadi '<chat_id>@telegram'
+//   user    '<user_id>@telegram'
+// Topic forum tidak muat di jid: thread-nya nempel di key.threadId,
+// sendMessage(..., { quoted }) / { threadId } yang meneruskannya.
+// Alamat lama 'tg:<chat_id>[:<thread_id>]' tetap diterima di semua function.
 export const parseTgChat = chat => {
 	const s = String(chat ?? '')
-	const m = s.match(/^tg:(-?\d+)(?::(\d+))?$/)
+	let m = s.match(/^tg:(-?\d+)(?::(\d+))?$/)
 	if (m) return { chatId: m[1], threadId: m[2] ? Number(m[2]) : undefined }
+	m = s.match(/^(-?\d+)@(?:g\.us|telegram|s\.whatsapp\.net|c\.us)$/)
+	if (m) return { chatId: m[1], threadId: undefined }
 	if (/^-?\d+$/.test(s)) return { chatId: s, threadId: undefined }
-	const m2 = s.match(/^(-?\d+):(\d+)$/)
-	if (m2) return { chatId: m2[1], threadId: Number(m2[2]) }
+	m = s.match(/^(-?\d+):(\d+)$/)
+	if (m) return { chatId: m[1], threadId: Number(m[2]) }
 	return { chatId: s, threadId: undefined }
 }
+// remoteJid bentuk WA dari chat Telegram mentah.
+export const tgRemoteJid = chat =>
+	['group', 'supergroup'].includes(chat?.type) || String(chat?.id ?? chat).startsWith('-')
+		? `${chat?.id ?? chat}@g.us`
+		: `${chat?.id ?? chat}@telegram`
+export const isTelegramChat = chat =>
+	typeof chat === 'string' &&
+	(chat.startsWith('tg:') || chat.endsWith('@telegram') || /^-\d+@g\.us$/.test(chat))
 export const tgChatWithThread = (chat, threadId) => {
 	const { chatId } = parseTgChat(chat)
 	return threadId ? `tg:${chatId}:${threadId}` : `tg:${chatId}`
 }
 export const threadExtra = (chat, options = {}) => {
-	const threadId = options.threadId ?? options.message_thread_id ?? parseTgChat(chat).threadId
+	const threadId =
+		options.threadId ??
+		options.message_thread_id ??
+		options.quoted?.key?.threadId ??
+		options.quoted?.threadId ??
+		parseTgChat(chat).threadId
 	return threadId ? { message_thread_id: Number(threadId) } : {}
 }
 export const jidDecode = jid => {
@@ -32,7 +53,7 @@ export const jidNormalizedUser = jid => {
 	const d = jidDecode(jid)
 	return d ? `${d.user}@${d.server}` : jid
 }
-export const isJidGroup = jid => typeof jid === 'string' && jid.startsWith('tg:-')
+export const isJidGroup = jid => typeof jid === 'string' && jid.endsWith('@g.us')
 export const isJidUser = jid => typeof jid === 'string' && jid.endsWith('@telegram')
 export const isLidUser = () => false
 export const isPnUser = isJidUser

@@ -2,7 +2,9 @@ import { DEFAULT_CONNECTION_CONFIG } from '../Defaults/index.js'
 import { makeMessagesRecvSocket } from './messages-recv.js'
 
 // makeWASocket — cara pakai sama kayak Baileys pada umumnya, bedanya
-// ada opsi baru: adapters: [telegraf]
+// ada opsi baru: adapters: [telegrafB]
+//   const telegrafB = new TelegrafAdapter({ token, ownerIds })
+//   const conn = makeWASocket({ adapters: [telegrafB] })
 const makeWASocket = (config = {}) => {
 	let newConfig = { ...DEFAULT_CONNECTION_CONFIG, ...config }
 	const adapters = config.adapters || []
@@ -14,7 +16,7 @@ const makeWASocket = (config = {}) => {
 			newConfig.platform = 'telegram'
 		} else if (typeof adapter === 'function' && adapter.adapterName === 'telegraf') {
 			newConfig = adapter().apply(newConfig)
-		} else if (adapter?.apply) {
+		} else if (adapter?.apply) { // instance TelegrafAdapter / descriptor
 			newConfig = adapter.apply(newConfig)
 		} else {
 			throw new Error(`adapter tidak dikenal: ${adapter?.name || adapter}`)

@@ -1,5 +1,5 @@
 import { makeChatsSocket } from './chats.js'
-import { parseTgChat, threadExtra } from '../WABinary/jid-utils.js'
+import { parseTgChat, tgRemoteJid, threadExtra } from '../WABinary/jid-utils.js'
 
 // makeGroupsSocket — sama kayak Baileys src/Socket/groups.ts.
 export const makeGroupsSocket = config => {
@@ -21,7 +21,7 @@ export const makeGroupsSocket = config => {
 			name: [a.user.first_name, a.user.last_name].filter(Boolean).join(' ')
 		}))
 		const meta = {
-			id: `tg:${chatId}`,
+			id: tgRemoteJid(chatId),
 			subject: info.title || '',
 			desc: info.description || '',
 			owner: participants.find(p => p.admin === 'superadmin')?.id,
@@ -88,7 +88,7 @@ export const makeGroupsSocket = config => {
 		// Forum topic (bot harus admin + Manage Topics)
 		createForumTopic: async (chat, name, options = {}) => {
 			const topic = await tg().createForumTopic(parseTgChat(chat).chatId, name, options)
-			return { ...topic, chat: `tg:${parseTgChat(chat).chatId}:${topic.message_thread_id}` }
+			return { ...topic, chat: tgRemoteJid(parseTgChat(chat).chatId), threadId: topic.message_thread_id, tgChat: `tg:${parseTgChat(chat).chatId}:${topic.message_thread_id}` }
 		},
 		editForumTopic: async (chat, name) => tg().editForumTopic(parseTgChat(chat).chatId, threadExtra(chat).message_thread_id, { name }),
 		closeForumTopic: async chat => tg().closeForumTopic(parseTgChat(chat).chatId, threadExtra(chat).message_thread_id),

@@ -1,5 +1,6 @@
 import { makeMessagesSocket } from './messages-send.js'
 import { serializeTelegramMessage, isServiceMessage } from '../Utils/decode-wa-message.js'
+import { tgRemoteJid } from '../WABinary/jid-utils.js'
 import { decodeCallback } from '../Utils/messages.js'
 
 // makeMessagesRecvSocket — sama kayak Baileys src/Socket/messages-recv.ts:
@@ -61,7 +62,7 @@ export const makeMessagesRecvSocket = config => {
 			if (msg.forum_topic_created?.name) sock.topicNames.set(`${msg.chat.id}:${msg.message_thread_id}`, msg.forum_topic_created.name)
 			if (isServiceMessage(msg)) {
 				if (msg.new_chat_members?.length) {
-					sock.ev.emit('group.join-request', { id: `tg:${msg.chat.id}`, participants: msg.new_chat_members.map(u => `${u.id}@telegram`) })
+					sock.ev.emit('group.join-request', { id: tgRemoteJid(msg.chat), participants: msg.new_chat_members.map(u => `${u.id}@telegram`) })
 					await platformReply(msg.chat.id, msg.message_thread_id).catch(() => {})
 				}
 				return
@@ -99,14 +100,14 @@ export const makeMessagesRecvSocket = config => {
 			const r = ctx.messageReaction || ctx.update?.message_reaction
 			if (!r) return
 			sock.ev.emit('messages.reaction', [{
-				key: { remoteJid: `tg:${r.chat.id}`, id: String(r.message_id), participant: `${r.user?.id}@telegram` },
-				reaction: { text: r.new_reaction?.[0]?.emoji || '', key: { remoteJid: `tg:${r.chat.id}`, id: String(r.message_id) } }
+				key: { remoteJid: tgRemoteJid(r.chat), id: String(r.message_id), participant: `${r.user?.id}@telegram`, platform: 'telegram' },
+				reaction: { text: r.new_reaction?.[0]?.emoji || '', key: { remoteJid: tgRemoteJid(r.chat), id: String(r.message_id) } }
 			}])
 		})
 		bot.on('my_chat_member', async ctx => {
 			const u = ctx.myChatMember || ctx.update?.my_chat_member
 			if (u?.new_chat_member?.status === 'member' || u?.new_chat_member?.status === 'administrator') {
-				sock.ev.emit('groups.upsert', [{ id: `tg:${u.chat.id}`, subject: u.chat.title || '' }])
+				sock.ev.emit('groups.upsert', [{ id: tgRemoteJid(u.chat), subject: u.chat.title || '' }])
 				await platformReply(u.chat.id).catch(() => {})
 			}
 		})

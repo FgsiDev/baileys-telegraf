@@ -4,7 +4,9 @@ export const downloadMediaMessage = async (message, telegram) => {
 		const buf = await message.download()
 		if (buf) return buf
 	}
+	const inner = message?.msg || Object.values(message?.message || {})[0] || {}
 	const fileId =
+		inner.url ||
 		message?.raw?.photo?.at(-1)?.file_id ||
 		message?.raw?.video?.file_id ||
 		message?.raw?.document?.file_id ||

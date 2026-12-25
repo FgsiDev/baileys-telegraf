@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert'
-import makeWASocket, { telegraf } from '../src/index.js'
+import makeWASocket, { TelegrafAdapter } from '../src/index.js'
 
 const makeMockBot = () => {
 	const handlers = {}
@@ -38,13 +38,13 @@ const makeMockBot = () => {
 
 test('adapters:[telegraf] + conn.ev messages.upsert + sendMessage/relay/buttons', async () => {
 	const bot = makeMockBot()
-	const conn = makeWASocket({
-		adapters: [telegraf],
+	const telegrafB = new TelegrafAdapter({
 		token: 'x',
 		bot,
 		ownerIds: [999],
 		commands: Array.from({ length: 120 }, (_, i) => ({ command: `cmd${i}` }))
 	})
+	const conn = makeWASocket({ adapters: [telegrafB] })
 	const seen = []
 	conn.ev.on('messages.upsert', ({ messages }) => seen.push(messages[0]))
 	conn.ev.on('connection.update', u => seen.push(u.connection))
@@ -63,7 +63,12 @@ test('adapters:[telegraf] + conn.ev messages.upsert + sendMessage/relay/buttons'
 		reply_to_message: { message_id: 217, forum_topic_created: { name: 'Bot Test' }, chat: { id: -1001, type: 'supergroup' } }
 	} })
 	const m = seen.find(x => x?.key)
-	assert.equal(m.chat, 'tg:-1001:217')
+	assert.equal(m.chat, '-1001@g.us')
+	assert.equal(m.key.remoteJid, '-1001@g.us')
+	assert.equal(m.key.platform, 'telegram')
+	assert.equal(m.key.threadId, 217)
+	assert.equal(m.message.extendedTextMessage.text, '/menu halo')
+	assert.equal(m.pushName, 'Grup')
 	assert.equal(m.command, 'menu')
 	assert.equal(m.isAnonymousAdmin, true)
 	assert.equal(m.isBot, false)

@@ -25,33 +25,45 @@ npm install github:FgsiDev/baileys-telegraf
 
 ## Pakai
 
-Cara pakainya sama kayak Baileys pada umumnya, bedanya ada opsi baru
-`adapters: [telegraf]`:
+Adapter dibuat sebagai instance dulu, lalu dihubungkan ke
+`makeWASocket` lewat opsi baru `adapters`:
 
 ```js
-import makeWASocket, { telegraf } from 'baileys-telegraf'
+import makeWASocket, { TelegrafAdapter } from 'baileys-telegraf'
 
-const conn = makeWASocket({
-	adapters: [telegraf],
-	token: process.env.TELEGRAM_BOT_TOKEN, // dari @BotFather
+const telegrafB = new TelegrafAdapter({
+	token: process.env.TELEGRAM_BOT_TOKEN,
 	ownerIds: [123456789],
 	public: true
-	// atau: adapters: [telegraf({ token, ownerIds })]
 })
+const conn = makeWASocket({ adapters: [telegrafB] })
 
 conn.ev.on('connection.update', ({ connection }) => console.log(connection))
 
 conn.ev.on('messages.upsert', async ({ messages }) => {
 	const m = messages[0]
-	// m.chat = 'tg:<chat_id>' (topic forum: 'tg:<chat_id>:<thread_id>')
-	// m.sender = '<user_id>@telegram'
-	// m.body / m.prefix / m.command / m.args / m.text / m.quoted / m.reply
+	// m raw bentuk WAMessage WhatsApp, sama persis kayak dari Baileys:
+	// m.key.remoteJid '-1001234567890@g.us' (grup) / '123@telegram'
+	// (pribadi), m.key.participant '<user_id>@telegram',
+	// m.message.extendedTextMessage.text, quoted di
+	// m.message.*.contextInfo.quotedMessage, m.pushName,
+	// m.messageTimestamp. Metadata platform nempel di m.key
+	// (platform/threadId/isAnonymousAdmin/isOwner), jadi
+	// serialize/simple.js lama jalan tanpa konfigurasi platform.
 	if (m.command === 'menu') await m.reply('*Menu*\n- .menu')
 })
 
 await conn.launch()
-await conn.sendMessage('tg:-1001234567890', { text: '*halo* dari Baileys' })
+await conn.sendMessage('-1001234567890@g.us', { text: '*halo* dari Baileys' })
 ```
+
+Di fork Baileys fgsi bentuknya sama, tinggal tambah `auth`:
+`makeWASocket({ auth, adapters: [telegrafB] })` = WhatsApp + Telegram
+satu `conn`, event tetap sama, `sendMessage` routing per alamat
+(grup Telegram negatif `@g.us` / `@telegram` ke Telegram, alamat WA
+ke WhatsApp). Alamat lama `tg:<chat_id>[:<thread_id>]` tetap diterima.
+Factory lama `adapters: [telegraf]` / `[telegraf({ token })]` juga
+tetap jalan.
 
 Matikan Privacy Mode bot di @BotFather (`/setprivacy` → Disable) supaya
 bot bisa baca semua pesan grup.
@@ -96,7 +108,7 @@ terenkripsi) throw error jelas, bukan pura-pura jalan.
 ```
 src/
   index.js               makeWASocket + export
-  Adapters/telegraf.js   adapter: adapters: [telegraf]
+  Adapters/telegraf.js   class TelegrafAdapter
   Socket/                socket, chats, groups, messages-send, messages-recv
   Utils/                 event-buffer, messages, decode-wa-message,
                          messages-media, generics (sebagian utils Baileys)
@@ -108,7 +120,7 @@ Adapter lain (Discord, dst) tinggal ikut bentuk yang sama:
 `{ name, platform, apply(config) }`, dipasang lewat `adapters: [...]`.
 
 Di fork Baileys fgsi, adapter yang sama juga bisa nempel langsung:
-`makeWASocket({ auth, adapters: [telegraf({ token })] })` — WhatsApp +
+`makeWASocket({ auth, adapters: [telegrafB] })` — WhatsApp +
 Telegram dua platform, satu `conn`, event tetap sama, `sendMessage`
 routing per alamat (`tg:` ke Telegram, jid WA ke WhatsApp).
 
