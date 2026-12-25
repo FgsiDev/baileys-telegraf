@@ -12,6 +12,10 @@ export const makeEventBuffer = () => {
 			handlers.get(event).add(handler)
 			return () => ev.off(event, handler)
 		},
+		once(event, handler) {
+			const wrap = data => { ev.off(event, wrap); handler(data) }
+			return ev.on(event, wrap)
+		},
 		off(event, handler) {
 			handlers.get(event)?.delete(handler)
 		},
@@ -32,7 +36,7 @@ export const makeEventBuffer = () => {
 				'connection.update', 'creds.update', 'messages.upsert', 'messages.update',
 				'messages.reaction', 'messages.delete', 'messages.media-update',
 				'chats.upsert', 'chats.update', 'chats.delete',
-				'contacts.upsert', 'contacts.update', 'groups.upsert', 'groups.update',
+				'contacts.upsert', 'contacts.update', 'groups.upsert', 'groups.update', 'group-participants.update',
 				'group.join-request', 'presence.update', 'blocklist.set', 'blocklist.update',
 				'labels.edit', 'labels.association', 'newsletter.reaction', 'newsletter.view'
 			]

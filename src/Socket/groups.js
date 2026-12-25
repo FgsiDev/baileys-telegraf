@@ -31,13 +31,29 @@ export const makeGroupsSocket = (config, onBot) => {
 			participants
 		}
 		cache.set(chatId, meta)
+		sock.groupsSeen.set(meta.id, meta)
 		setTimeout(() => cache.delete(chatId), 60_000).unref?.()
 		return meta
 	}
 
 	return Object.assign(sock, {
 		groupMetadata,
-		groupFetchAllParticipating: async () => ({}),
+		groupFetchAllParticipating: async () => Object.fromEntries(sock.groupsSeen),
+		groupGetInviteInfo: async code => {
+			const info = await tg().getChat(code).catch(() => null)
+			if (!info) throw new Error('groupGetInviteInfo: invite tidak ditemukan / bot bukan member')
+			return { id: tgRemoteJid(info.id), subject: info.title || '', desc: info.description || '', size: info.member_count, participants: [] }
+		},
+		groupJoinApprovalMode: async (chat, mode) => {
+			// Bot API tidak ada toggle-nya: catat lokal, join request
+			// tetap masuk lewat event group.join-request.
+			sock.groupsSeen.set(chat, { ...(sock.groupsSeen.get(chat) || { id: chat }), joinApprovalMode: mode })
+			return true
+		},
+		groupMemberAddMode: async (chat, mode) => {
+			sock.groupsSeen.set(chat, { ...(sock.groupsSeen.get(chat) || { id: chat }), memberAddMode: mode })
+			return true
+		},
 		groupCreate: async (subject, participants = []) => {
 			throw new Error('groupCreate tidak didukung Bot API Telegram: buat grup manual lalu masukkan bot')
 		},
@@ -80,7 +96,22 @@ export const makeGroupsSocket = (config, onBot) => {
 		groupAcceptInvite: async () => {
 			throw new Error('groupAcceptInvite tidak didukung Bot API Telegram')
 		},
-		groupRequestParticipantsList: async () => [],
-		groupRequestParticipantsUpdate: async () => []
+		groupRequestParticipantsList: async () => [...(sock.joinRequests?.values() || [])],
+		groupRequestParticipantsUpdate: async (chat, participants, action) => {
+			const chatId = parseTgChat(chat).chatId
+			const out = []
+			for (const participant of participants || []) {
+				const userId = String(participant).split('@')[0]
+				try {
+					if (action === 'approve') await tg().approveChatJoinRequest(chatId, userId)
+					else await tg().declineChatJoinRequest(chatId, userId)
+					sock.joinRequests?.delete(`${chat}:${participant}`)
+					out.push({ status: '200', jid: participant })
+				} catch (e) {
+					out.push({ status: '403', jid: participant, error: e.message })
+				}
+			}
+			return out
+		}
 	})
 }

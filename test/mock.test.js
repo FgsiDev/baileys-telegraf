@@ -122,6 +122,43 @@ test('adapters:[telegrafB] + conn.ev messages.upsert WAMessage mentah', async ()
 	await assert.rejects(() => conn.query({}), /tidak didukung/)
 })
 
-test('tanpa adapters error jelas', () => {
-	assert.throws(() => makeWASocket({ token: 'x' }), /adapters/)
+test('tanpa adapter: token langsung, conn.on, format lain', async () => {
+	assert.throws(() => makeWASocket({}), /token/)
+	const { default: makeSocket } = await loadWithStub()
+	const conn = makeSocket({ token: 'x' })
+	const seen = []
+	conn.on('messages.upsert', ({ messages }) => seen.push(messages[0]))
+	await conn.launch()
+	const bot = globalThis.__telegrafStub
+	// dice + channel post masuk WAMessage mentah
+	await bot.handlers.message({ message: { message_id: 11, date: 1700000000, from: { id: 999, first_name: 'Fgsi' }, chat: { id: -1001, type: 'supergroup' }, dice: { emoji: '🎲', value: 6 } } })
+	assert.equal(seen.at(-1).message.extendedTextMessage.text, '🎲 6')
+	await bot.handlers.channel_post({ channelPost: { message_id: 12, date: 1700000000, chat: { id: -1002, type: 'channel', title: 'Chan' }, text: 'halo channel' } })
+	assert.equal(seen.at(-1).key.remoteJid, '-1002@g.us')
+	assert.equal(seen.at(-1).message.conversation, 'halo channel')
+	// join request -> group.join-request + approve
+	let joinReq
+	conn.on('group.join-request', u => { joinReq = u })
+	await bot.handlers.chat_join_request({ chatJoinRequest: { chat: { id: -1001, type: 'supergroup' }, from: { id: 555 } } })
+	assert.equal(joinReq.participants[0], '555@telegram')
+	assert.equal((await conn.groupRequestParticipantsList()).length, 1)
+	await conn.groupRequestParticipantsUpdate('-1001@g.us', ['555@telegram'], 'approve')
+	assert.ok(bot.calls.some(c => c[0] === 'approveChatJoinRequest'))
+	// sendMessage format: album, forward, mentions, viewOnce, gif
+	await conn.sendMessage('-1001@g.us', { album: [{ image: { url: 'https://example.com/a.jpg' } }, { video: { url: 'https://example.com/b.mp4' } }] })
+	assert.ok(bot.calls.some(c => c[0] === 'sendMediaGroup'))
+	await conn.sendMessage('-1001@g.us', { text: 'halo @999', mentions: ['999@telegram'], buttons: [{ buttonId: 'menu', buttonText: { displayText: 'Menu' } }] })
+	const mentionCall = bot.calls.find(c => c[0] === 'sendMessage' && String(c[2]).includes('tg://user?id=999'))
+	assert.ok(mentionCall)
+	assert.ok(mentionCall[3]?.reply_markup?.inline_keyboard)
+	await conn.sendMessage('-1001@g.us', { image: { url: 'https://example.com/a.jpg' }, viewOnce: true })
+	assert.ok(bot.calls.some(c => c[0] === 'sendPhoto' && c[3]?.has_spoiler === true))
+	await conn.sendMessage('-1001@g.us', { video: { url: 'https://example.com/a.mp4' }, gifPlayback: true })
+	assert.ok(bot.calls.some(c => c[0] === 'sendAnimation'))
+	// function nama Baileys lain ada
+	for (const fn of ['chatModify', 'addOrEditContact', 'fetchPrivacySettings', 'updateLastSeenPrivacy', 'groupFetchAllParticipating', 'groupJoinApprovalMode', 'fetchBlocklist', 'updateBlockStatus', 'newsletterCreate']) {
+		assert.equal(typeof conn[fn], 'function', fn)
+	}
+	await conn.updateBlockStatus('999@telegram', 'block')
+	assert.deepEqual(await conn.fetchBlocklist(), ['999@telegram'])
 })

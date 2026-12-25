@@ -20,7 +20,9 @@ export const makeMessagesSocket = (config, onBot) => {
 	const mediaSource = v => {
 		if (!v) return v
 		if (Buffer.isBuffer(v)) return { source: v }
-		if (v.url) return v.url
+		if (typeof v.pipe === 'function') return { source: v }
+		if (v.url && /^https?:\/\//.test(v.url)) return v.url
+		if (v.url) return v.url // file_id Telegram
 		if (v.source) return v
 		return v
 	}
@@ -35,13 +37,27 @@ export const makeMessagesSocket = (config, onBot) => {
 	const sendText = async (chat, text, options = {}) => {
 		let last
 		for (const part of chunk(String(text ?? '').match(/[\s\S]{1,4096}/g) || [''], 1)) {
-			last = await tg().sendMessage(parseTgChat(chat).chatId, formatWaText(part[0] ?? part), {
+			last = await tg().sendMessage(parseTgChat(chat).chatId, withMentions(formatWaText(part[0] ?? part), options._mentions), {
 				parse_mode: 'HTML',
 				...extra(chat, options),
-				...(options._keyboard ? { _keyboard: options._keyboard } : {})
+				...(options._keyboard ? { reply_markup: options._keyboard } : {}),
+				...(options._linkPreview ? { link_preview_options: options._linkPreview } : {})
 			})
 		}
 		return keyOf(chat, last)
+	}
+	// (withMentions dipakai sendText di atas — function declaration
+	// di-hoist lewat const? tidak, jadi definisinya sebelum sendText
+	// di file ini secara urutan baca; runtime aman karena sendText
+	// baru dipanggil sesudah socket jadi.)
+	// mentions Baileys ['999@telegram'] -> link tg://user?id=999 di teks
+	const withMentions = (text, mentions) => {
+		let out = String(text ?? '')
+		for (const jid of mentions || []) {
+			const id = String(jid).split('@')[0]
+			if (out.includes(`@${id}`)) out = out.replaceAll(`@${id}`, `<a href="tg://user?id=${id}">@${id}</a>`)
+		}
+		return out
 	}
 
 
@@ -83,15 +99,68 @@ export const makeMessagesSocket = (config, onBot) => {
 			}
 			return keyOf(chat, last)
 		}
-		const keyboard = buttonsToKeyboard(content.buttons || content.templateButtons || (content.sections ? [{ name: 'single_select', buttonParamsJson: JSON.stringify({ sections: content.sections }) }] : []))
+		if (content.forward) {
+			const fwd = content.forward
+			const fromChat = parseTgChat(fwd.key?.remoteJid || chat).chatId
+			const sent = await tg().forwardMessage(chatId, fromChat, Number(fwd.key?.id || fwd.id), ex)
+			return keyOf(chat, sent)
+		}
+		if (content.pin) {
+			await tg().pinChatMessage(chatId, Number(content.pin.id || content.pin.key?.id), { disable_notification: true })
+			return keyOf(chat, {})
+		}
+		if (content.unpin) {
+			await tg().unpinChatMessage(chatId, Number(content.unpin.id || content.unpin.key?.id) || undefined)
+			return keyOf(chat, {})
+		}
+		if (content.album?.length) {
+			const medias = content.album.map(item => {
+				const kind = item.image ? 'photo' : item.video ? 'video' : item.audio ? 'audio' : 'document'
+				return { type: kind, media: mediaSource(item.image || item.video || item.audio || item.document), ...(item.caption ? { caption: formatWaText(item.caption), parse_mode: 'HTML' } : {}) }
+			})
+			const sent = await tg().sendMediaGroup(chatId, medias, ex)
+			return keyOf(chat, Array.isArray(sent) ? sent.at(-1) : sent)
+		}
+		if (content.event) {
+			const e = content.event
+			return sendText(chat, [e.name, e.description, e.startTime ? new Date(Number(e.startTime) * 1000).toLocaleString('id-ID') : '', e.location?.name].filter(Boolean).join('\n'), options)
+		}
+		if (content.product || content.order) {
+			const pr = content.product || content.order
+			const text = [pr.title || pr.name, pr.description, pr.price ? `${pr.currency || ''} ${pr.price}` : ''].filter(Boolean).join('\n')
+			return sendText(chat, text, { ...options, _keyboard: pr.url ? { inline_keyboard: [[{ text: 'Lihat', url: pr.url }]] } : undefined })
+		}
+		if (content.disappearingMessagesInChat !== undefined) {
+			// Tidak ada Bot API-nya: diterima, tidak error, handler jalan terus.
+			return keyOf(chat, {})
+		}
+		const keyboard = buttonsToKeyboard(
+			content.buttons || content.templateButtons || content.interactiveButtons ||
+			(content.sections ? [{ name: 'single_select', buttonParamsJson: JSON.stringify({ sections: content.sections }) }] : [])
+		)
+		const adReply = content.contextInfo?.externalAdReply
+		const adKeyboard = !keyboard && adReply?.sourceUrl
+			? { inline_keyboard: [[{ text: adReply.title || 'Sumber', url: adReply.sourceUrl }]] }
+			: undefined
 		const caption = content.caption || content.text || ''
-		const mediaEx = { ...ex, ...(keyboard || options._keyboard ? { _keyboard: keyboard || options._keyboard } : {}), ...(caption ? { caption: formatWaText(caption).slice(0, 1024), parse_mode: 'HTML' } : {}) }
+		const mediaEx = {
+			...ex,
+			...(keyboard || adKeyboard || options._keyboard ? { reply_markup: keyboard || adKeyboard || options._keyboard } : {}),
+			...(caption ? { caption: withMentions(formatWaText(caption), content.mentions).slice(0, 1024), parse_mode: 'HTML' } : {}),
+			...(content.viewOnce ? { has_spoiler: true } : {})
+		}
 		if (content.image) return keyOf(chat, await tg().sendPhoto(chatId, mediaSource(content.image), mediaEx))
-		if (content.video) return keyOf(chat, await tg().sendVideo(chatId, mediaSource(content.video), mediaEx))
+		if (content.video && content.gifPlayback) return keyOf(chat, await tg().sendAnimation(chatId, mediaSource(content.video), mediaEx))
+		if (content.video) return keyOf(chat, await tg().sendVideo(chatId, mediaSource(content.video), { ...mediaEx, ...(content.width ? { width: content.width } : {}), ...(content.height ? { height: content.height } : {}), ...(content.seconds ? { duration: content.seconds } : {}), supports_streaming: true }))
 		if (content.audio) return keyOf(chat, content.ptt ? await tg().sendVoice(chatId, mediaSource(content.audio), mediaEx) : await tg().sendAudio(chatId, mediaSource(content.audio), mediaEx))
-		if (content.document) return keyOf(chat, await tg().sendDocument(chatId, mediaSource(content.document), mediaEx))
+		if (content.document) return keyOf(chat, await tg().sendDocument(chatId, mediaSource(content.document), mediaEx)) // fileName/mimetype ikut mediaSource
 		if (content.sticker) return keyOf(chat, await tg().sendSticker(chatId, mediaSource(content.sticker), ex))
-		return sendText(chat, content.text || '', { ...options, ...(keyboard ? { _keyboard: keyboard } : {}) })
+		return sendText(chat, content.text || '', {
+			...options,
+			...(keyboard || adKeyboard ? { _keyboard: keyboard || adKeyboard } : {}),
+			...(content.mentions ? { _mentions: content.mentions } : {}),
+			...(adReply?.sourceUrl ? { _linkPreview: { url: adReply.sourceUrl, prefer_large_media: true } } : {})
+		})
 	}
 
 
@@ -176,7 +245,31 @@ export const makeMessagesSocket = (config, onBot) => {
 				return sendText(chat, inner.caption || inner.fileName || `[${kind}]`, options)
 			}
 		}
-		return sendText(chat, m.conversation || '[pesan]', options)
+		if (m.productMessage || m.orderMessage) {
+			const pr = m.productMessage?.product || m.orderMessage || {}
+			return sendMessage(chat, { product: { title: pr.title, description: pr.description, price: pr.priceAmount1000 ? pr.priceAmount1000 / 1000 : pr.totalAmount1000 ? pr.totalAmount1000 / 1000 : '', currency: pr.currencyCode, url: pr.url } }, options)
+		}
+		if (m.albumMessage) {
+			const items = (m.albumMessage.expectedImageCount || 0) + (m.albumMessage.expectedVideoCount || 0)
+			return sendText(chat, m.albumMessage.caption || `[album ${items} media]`, options)
+		}
+		if (m.stickerPackMessage) return sendText(chat, m.stickerPackMessage.name || '[sticker pack]', options)
+		const responseText =
+			m.buttonsResponseMessage?.selectedDisplayText ||
+			m.listResponseMessage?.title ||
+			m.templateButtonReplyMessage?.selectedDisplayText ||
+			m.interactiveResponseMessage?.body?.text ||
+			m.pollUpdateMessage?.pollCreationMessageKey?.id ||
+			m.requestPhoneNumberMessage?.text ||
+			m.paymentInviteMessage?.noteMessage?.extendedTextMessage?.text ||
+			m.invoiceMessage?.note ||
+			m.scheduledCallCreationMessage?.title ||
+			m.keepInChatMessage?.key?.id
+		if (responseText) return sendText(chat, String(responseText), options)
+		// Format proto apa pun yang belum dikenal: ambil teks pertama
+		// yang ketemu, jangan sampai handler crash / pesan hilang.
+		const anyText = JSON.stringify(m).match(/"(?:text|caption|title|description|name|contentText)":"([^"]+)"/)?.[1]
+		return sendText(chat, anyText || '[pesan]', options)
 	}
 
 	return Object.assign(sock, {

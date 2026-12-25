@@ -40,6 +40,9 @@ export const makeMessagesRecvSocket = config => {
 			}
 			const m = decodeTelegramMessage(msg)
 			sock.ev.emit('messages.upsert', { messages: [m], type: 'notify' })
+			if (m.key.remoteJid.endsWith('@g.us')) {
+				sock.groupsSeen.set(m.key.remoteJid, { id: m.key.remoteJid, subject: msg.chat.title || '', participants: sock.groupsSeen.get(m.key.remoteJid)?.participants || [] })
+			}
 			sock.ev.emit('chats.upsert', [{
 				id: m.key.remoteJid,
 				name: msg.chat.title || m.pushName || '',
@@ -50,6 +53,54 @@ export const makeMessagesRecvSocket = config => {
 			sock.ev.emit('contacts.upsert', [{ id: contactId, name: m.pushName, notify: m.pushName }])
 		}
 		bot.on('message', ctx => handle(ctx.message))
+		bot.on('channel_post', ctx => handle(ctx.channelPost || ctx.message))
+		bot.on('edited_channel_post', ctx => {
+			const m = decodeTelegramMessage(ctx.editedChannelPost || ctx.message)
+			sock.ev.emit('messages.update', [{ key: m.key, update: { message: m.message, messageTimestamp: m.messageTimestamp } }])
+		})
+		bot.on('chat_member', ctx => {
+			const u = ctx.chatMember || ctx.update?.chat_member
+			if (!u?.chat) return
+			const status = u.new_chat_member?.status
+			const action = status === 'left' || status === 'kicked' ? 'remove' : status === 'administrator' ? 'promote' : status === 'member' ? 'add' : null
+			if (!action) return
+			sock.ev.emit('group-participants.update', {
+				id: tgRemoteJid(u.chat),
+				author: `${u.from?.id ?? u.chat.id}@telegram`,
+				participants: [`${u.new_chat_member.user.id}@telegram`],
+				action
+			})
+		})
+		bot.on('chat_join_request', ctx => {
+			const u = ctx.chatJoinRequest || ctx.update?.chat_join_request
+			if (!u?.chat) return
+			const id = tgRemoteJid(u.chat)
+			const participant = `${u.from.id}@telegram`
+			sock.joinRequests.set(`${id}:${participant}`, { id, participant, user: u.from })
+			sock.ev.emit('group.join-request', { id, author: participant, participants: [participant], action: 'request' })
+		})
+		bot.on('poll_answer', ctx => {
+			const a = ctx.pollAnswer || ctx.update?.poll_answer
+			if (!a) return
+			sock.ev.emit('messages.update', [{
+				key: { remoteJid: `${a.user?.id ?? a.voter_chat?.id}@telegram`, fromMe: false, id: String(a.poll_id || '') },
+				update: { pollUpdates: [{ pollUpdateMessageKey: { id: String(a.poll_id || '') }, vote: { selectedOptions: a.option_ids || [] }, senderTimestampMs: Date.now() }] }
+			}])
+		})
+		bot.on('poll', ctx => {
+			const poll = ctx.poll || ctx.update?.poll
+			if (!poll) return
+			sock.ev.emit('messages.update', [{
+				key: { remoteJid: '', fromMe: false, id: String(poll.id || '') },
+				update: { pollUpdates: [{ vote: { selectedOptions: (poll.options || []).map(o => o.voter_count) }, senderTimestampMs: Date.now() }] }
+			}])
+		})
+		bot.on('message_reaction_count', ctx => {
+			const r = ctx.messageReactionCount || ctx.update?.message_reaction_count
+			if (!r) return
+			const key = { remoteJid: tgRemoteJid(r.chat), fromMe: false, id: String(r.message_id) }
+			sock.ev.emit('messages.reaction', (r.reactions || []).map(x => ({ key, reaction: { text: x.type?.emoji || '', key, senderTimestampMs: Date.now() } })))
+		})
 		bot.on('edited_message', ctx => {
 			const m = decodeTelegramMessage(ctx.editedMessage || ctx.message)
 			sock.ev.emit('messages.update', [{ key: m.key, update: { message: m.message, messageTimestamp: m.messageTimestamp } }])

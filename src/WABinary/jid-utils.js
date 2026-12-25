@@ -33,3 +33,14 @@ export const isJidUser = jid => typeof jid === 'string' && (jid.endsWith('@teleg
 export const isLidUser = () => false
 export const isPnUser = jid => typeof jid === 'string' && jid.endsWith('@s.whatsapp.net')
 export const areJidsSameUser = (a, b) => jidNormalizedUser(a) === jidNormalizedUser(b)
+
+export const isJidBroadcast = jid => typeof jid === 'string' && jid.endsWith('@broadcast')
+export const isJidNewsletter = jid => typeof jid === 'string' && jid.endsWith('@newsletter')
+export const isJidStatusBroadcast = jid => jid === 'status@broadcast'
+export const isJidMetaAI = () => false
+export const jidWithDevice = (jid, device) => {
+	const d = jidDecode(jid)
+	return d ? `${d.user}:${device}@${d.server}` : jid
+}
+export const jidWithoutDevice = jidNormalizedUser
+export const transferDevice = jidNormalizedUser

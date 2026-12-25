@@ -10,6 +10,11 @@ export const makeSocket = (config, onBot) => {
 	let me = null
 	let launched = false
 	const threads = new Map() // message_id -> message_thread_id (internal, tidak masuk WAMessage)
+	const groupsSeen = new Map() // remoteJid -> metadata ringkas grup yang pernah kelihatan
+	const chatsSeen = new Map()
+	const blocklist = new Set()
+	const privacy = {}
+	const joinRequests = new Map()
 
 	const telegram = () => {
 		if (!bot?.telegram) throw new Error('Telegram belum launch: panggil conn.launch() dulu / isi token')
@@ -47,6 +52,11 @@ export const makeSocket = (config, onBot) => {
 
 	const sock = {
 		ev,
+		// conn.on/off/once = jalan pintas conn.ev.on/off/once, event-nya sama.
+		on: (event, handler) => ev.on(event, handler),
+		off: (event, handler) => ev.off(event, handler),
+		once: (event, handler) => ev.once(event, handler),
+		process: handler => ev.process(handler),
 		user: null,
 		authState: { creds: { me: null }, keys: { get: async () => ({}), set: async () => {} } },
 		get bot() {
@@ -59,13 +69,29 @@ export const makeSocket = (config, onBot) => {
 		end,
 		logout: end,
 		threads,
+		groupsSeen,
+		chatsSeen,
+		blocklist,
+		privacy,
+		joinRequests,
 		generateMessageTag: () => String(Date.now()),
-		sendPresenceUpdate: async (type, chat) => {
+		sendPresenceUpdate: async (type, chat, options = {}) => {
 			const action = { composing: 'typing', recording: 'record_voice', available: 'typing', unavailable: 'typing', paused: 'typing' }[type] || 'typing'
-			return telegram().sendChatAction(parseTgChat(chat).chatId, action)
+			const thread = options.message_thread_id || sock.threads.get(String(options.quoted?.key?.id || ''))
+			return telegram().sendChatAction(parseTgChat(chat).chatId, action, thread ? { message_thread_id: thread } : undefined)
 		},
 		presenceSubscribe: async () => {},
-		readMessages: async () => {},
+		readMessages: async keys => {
+			// Bot API tidak ada read-receipt: akalin jadi messages.update.
+			for (const key of keys || []) ev.emit('messages.update', [{ key, update: { status: 4 } }])
+		},
+		sendReceipt: async () => {},
+		sendReceipts: async () => {},
+		fetchMessageHistory: async () => [],
+		assertSessions: async () => true,
+		getPrivacyTokens: async () => [],
+		cleanDirtyBits: async () => {},
+		executeInitQueries: async () => {},
 		profilePictureUrl: async jid => {
 			const id = parseTgChat(jid).chatId
 			const photos = await telegram().getUserProfilePhotos(id, 0, 1).catch(() => null)
@@ -91,13 +117,36 @@ export const makeSocket = (config, onBot) => {
 			}
 			return out
 		},
-		updateBlockStatus: unsupported('updateBlockStatus'),
-		fetchBlocklist: async () => [],
+		updateBlockStatus: async (jid, action) => {
+			// Telegram bot tidak bisa block user: dicatat lokal + event,
+			// handler yang mutusin mau diapain.
+			if (action === 'block') blocklist.add(jid)
+			else blocklist.delete(jid)
+			ev.emit('blocklist.update', { blocklist: [...blocklist], type: action })
+		},
+		fetchBlocklist: async () => [...blocklist],
 		getUSyncDevices: async () => [],
 		query: unsupported('query'),
 		sendNode: unsupported('sendNode'),
+		waUploadToServer: unsupported('waUploadToServer'),
+		// Nama function Baileys yang memang tidak ada padanannya di
+		// Bot API: tetap ada di conn, throw jelas pas dipanggil.
 		requestPairingCode: unsupported('requestPairingCode'),
-		waUploadToServer: unsupported('waUploadToServer')
+		sendRetryRequest: unsupported('sendRetryRequest'),
+		updateMemberLabel: unsupported('updateMemberLabel'),
+		newsletterCreate: unsupported('newsletterCreate'),
+		newsletterFollow: unsupported('newsletterFollow'),
+		newsletterUnfollow: unsupported('newsletterUnfollow'),
+		newsletterMetadata: unsupported('newsletterMetadata'),
+		newsletterReactMessage: unsupported('newsletterReactMessage'),
+		communityCreate: unsupported('communityCreate'),
+		communityLeave: unsupported('communityLeave'),
+		communityFetchAllParticipating: async () => ({}),
+		getCatalog: unsupported('getCatalog'),
+		getCollections: unsupported('getCollections'),
+		getOrderDetails: unsupported('getOrderDetails'),
+		offerCall: unsupported('offerCall'),
+		rejectCall: unsupported('rejectCall')
 	}
 	return sock
 }

@@ -1,13 +1,12 @@
 import makeWASocket, { TelegrafAdapter } from '../src/index.js'
 
-const telegrafB = new TelegrafAdapter({
-	token: process.env.TELEGRAM_BOT_TOKEN
-	// allowedUpdates: ['message', 'callback_query']
-})
-const conn = makeWASocket({ adapters: [telegrafB] })
+// Tersendiri, tanpa adapter: token langsung.
+// const telegrafB = new TelegrafAdapter({ token: process.env.BOT_TOKEN })
+// const conn = makeWASocket({ adapters: [telegrafB] })
+const conn = makeWASocket({ token: process.env.BOT_TOKEN })
 
 conn.ev.on('connection.update', ({ connection }) => console.log('connection', connection))
-conn.ev.on('messages.upsert', async ({ messages }) => {
+conn.on('messages.upsert', async ({ messages }) => {
 	const m = messages[0]
 	const text = m.message.conversation || m.message.extendedTextMessage?.text || ''
 	if (text === '/menu') {

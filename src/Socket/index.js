@@ -1,15 +1,18 @@
 import { DEFAULT_CONNECTION_CONFIG } from '../Defaults/index.js'
 import { makeMessagesRecvSocket } from './messages-recv.js'
 
-// makeWASocket — cara pakai sama kayak Baileys pada umumnya, bedanya
-// ada opsi baru: adapters: [telegrafB]
+// makeWASocket — cara pakai sama kayak Baileys pada umumnya.
+// Repo ini tersendiri (pisah dari Baileys WhatsApp), jadi adapter
+// tidak wajib: token langsung juga bisa.
+//   const conn = makeWASocket({ token })
+// atau pakai instance adapter:
 //   const telegrafB = new TelegrafAdapter({ token })
 //   const conn = makeWASocket({ adapters: [telegrafB] })
-// Config adapter cuma token + allowedUpdates; opsi lain dibuang.
+// Config cuma token + allowedUpdates; opsi lain dibuang.
 const makeWASocket = (config = {}) => {
 	const adapters = config.adapters || []
-	if (!adapters.length) {
-		throw new Error('adapters kosong: pasang adapter dulu, mis. adapters: [telegraf]')
+	if (!adapters.length && !config.token) {
+		throw new Error('token kosong: makeWASocket({ token }) atau adapters: [telegrafB]')
 	}
 	let newConfig = { ...DEFAULT_CONNECTION_CONFIG }
 	// token/allowedUpdates boleh juga di makeWASocket langsung,
@@ -28,6 +31,7 @@ const makeWASocket = (config = {}) => {
 			throw new Error(`adapter tidak dikenal: ${adapter?.name || adapter}`)
 		}
 	}
+	if (!adapters.length) newConfig.platform = 'telegram'
 	if (newConfig.platform !== 'telegram') {
 		throw new Error('adapter ini cuma Telegram: adapters: [telegraf]')
 	}

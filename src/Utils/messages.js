@@ -91,3 +91,37 @@ export const unwrapWaMessage = message => {
 	}
 	return m
 }
+
+// Nama util sama kayak Utils/messages Baileys.
+export const getContentType = content => Object.keys(content || {})[0]
+export const extractMessageContent = content => unwrapWaMessage(content)
+export const normalizeMessageContent = content => unwrapWaMessage(content)
+export const getDevice = () => 'telegram'
+export const generateWAMessageFromContent = (jid, message, options = {}) => ({
+	key: { remoteJid: jid, fromMe: true, id: options.messageId || String(Date.now()) },
+	messageTimestamp: Math.floor(Date.now() / 1000),
+	pushName: '',
+	broadcast: false,
+	message
+})
+export const generateWAMessage = async (jid, content, options = {}) => {
+	const text = content?.text || content?.caption || ''
+	const message = content?.image
+		? { imageMessage: { url: content.image.url || '', caption: text } }
+		: content?.video
+			? { videoMessage: { url: content.video.url || '', caption: text } }
+			: content?.document
+				? { documentMessage: { url: content.document.url || '', fileName: content.fileName || 'file', caption: text } }
+				: { conversation: text }
+	return generateWAMessageFromContent(jid, message, options)
+}
+// prepareWAMessageMedia Baileys upload ke server WA; di Telegram
+// media cukup url/file_id, jadi diakalin bentuknya saja.
+export const prepareWAMessageMedia = async (media = {}) => {
+	if (media.image) return { imageMessage: { url: media.image.url || '', mimetype: 'image/jpeg' } }
+	if (media.video) return { videoMessage: { url: media.video.url || '', mimetype: 'video/mp4' } }
+	if (media.document) return { documentMessage: { url: media.document.url || '', fileName: media.fileName || 'file' } }
+	if (media.audio) return { audioMessage: { url: media.audio.url || '', mimetype: 'audio/mpeg' } }
+	if (media.sticker) return { stickerMessage: { url: media.sticker.url || '', mimetype: 'image/webp' } }
+	return {}
+}
