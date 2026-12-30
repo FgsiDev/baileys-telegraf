@@ -65,25 +65,39 @@ export const ensureLocalBotApi = async ({ apiRoot, apiId, apiHash }) => {
 	}
 	if (!['localhost', '127.0.0.1'].includes(url.hostname) || !apiId || !apiHash) return root
 	const port = Number(url.port || 8081)
-	if (await portUp(port)) return root
-	if (!existsSync(BIN_PATH)) await downloadBinary()
-	await mkdir(DATA_DIR, { recursive: true })
-	const child = spawn(
-		BIN_PATH,
-		[
-			`--api-id=${apiId}`,
-			`--api-hash=${apiHash}`,
-			'--local',
-			`--http-port=${port}`,
-			'--http-ip-address=127.0.0.1',
-			`--dir=${DATA_DIR}`
-		],
-		{ detached: true, stdio: 'ignore' }
-	)
-	child.unref()
-	for (let i = 0; i < 30; i++) {
-		if (await portUp(port)) return root
-		await new Promise(r => setTimeout(r, 500))
+	const start = async () => {
+		if (!existsSync(BIN_PATH)) await downloadBinary()
+		await mkdir(DATA_DIR, { recursive: true })
+		const child = spawn(
+			BIN_PATH,
+			[
+				`--api-id=${apiId}`,
+				`--api-hash=${apiHash}`,
+				'--local',
+				`--http-port=${port}`,
+				'--http-ip-address=127.0.0.1',
+				`--dir=${DATA_DIR}`
+			],
+			{ detached: true, stdio: 'ignore' }
+		)
+		child.unref()
+		for (let i = 0; i < 30; i++) {
+			if (await portUp(port)) return true
+			await new Promise(r => setTimeout(r, 500))
+		}
+		return false
 	}
-	throw new Error('Local Bot API Server tidak naik dalam 15 detik, cek apiId/apiHash')
+	if (!(await portUp(port)) && !(await start()))
+		throw new Error('Local Bot API Server tidak naik dalam 15 detik, cek apiId/apiHash')
+	// Watchdog: cek tiap 30 detik, server mati dihidupin lagi
+	// otomatis tanpa restart bot. unref biar tidak nahan proses.
+	if (!ensureLocalBotApi.watchdog) {
+		ensureLocalBotApi.watchdog = setInterval(async () => {
+			try {
+				if (!(await portUp(port))) await start()
+			} catch {}
+		}, 30_000)
+		ensureLocalBotApi.watchdog.unref?.()
+	}
+	return root
 }
