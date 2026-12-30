@@ -8,13 +8,44 @@
 // yang sudah jalan sendiri.
 import { spawn, execFile } from 'child_process'
 import { createWriteStream, existsSync } from 'fs'
-import { mkdir, chmod } from 'fs/promises'
+import { mkdir, chmod, readdir, stat, unlink } from 'fs/promises'
 import { pipeline } from 'stream/promises'
 import path from 'path'
 
 const BIN_DIR = path.resolve('bin')
 const BIN_PATH = path.join(BIN_DIR, 'telegram-bot-api')
 const DATA_DIR = path.resolve('tg-data')
+
+// Bersih-bersih file media lama di tg-data (file download bot
+// disimpan server lokal di disk, tidak hilang sendiri). Cuma
+// subfolder media yang disentuh, database server di root tg-data
+// tidak pernah dihapus.
+const MEDIA_DIRS = new Set([
+	'documents', 'photos', 'videos', 'audio', 'voice', 'stickers',
+	'animations', 'video_notes', 'temp'
+])
+const cleanupOldFiles = async (maxAgeMs = 24 * 60 * 60 * 1000) => {
+	const now = Date.now()
+	const walk = async (dir, inMedia) => {
+		let entries
+		try {
+			entries = await readdir(dir, { withFileTypes: true })
+		} catch {
+			return
+		}
+		for (const e of entries) {
+			const full = path.join(dir, e.name)
+			if (e.isDirectory()) await walk(full, inMedia || MEDIA_DIRS.has(e.name))
+			else if (inMedia) {
+				try {
+					const st = await stat(full)
+					if (now - st.mtimeMs > maxAgeMs) await unlink(full)
+				} catch {}
+			}
+		}
+	}
+	await walk(DATA_DIR, false)
+}
 
 const portUp = async port => {
 	try {
@@ -92,11 +123,15 @@ export const ensureLocalBotApi = async ({ apiRoot, apiId, apiHash }) => {
 	// Watchdog: cek tiap 30 detik, server mati dihidupin lagi
 	// otomatis tanpa restart bot. unref biar tidak nahan proses.
 	if (!ensureLocalBotApi.watchdog) {
+		let ticks = 0
 		ensureLocalBotApi.watchdog = setInterval(async () => {
 			try {
 				if (!(await portUp(port))) await start()
+				// Bersih-bersih file media >1 hari, cek tiap ~1 jam.
+				if (++ticks % 120 === 0) await cleanupOldFiles()
 			} catch {}
 		}, 30_000)
+		cleanupOldFiles().catch(() => {})
 		ensureLocalBotApi.watchdog.unref?.()
 	}
 	return root
