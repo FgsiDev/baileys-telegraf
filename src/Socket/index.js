@@ -24,6 +24,7 @@ const makeWASocket = (config = {}) => {
 	if (config.apiRoot !== undefined) newConfig.apiRoot = config.apiRoot
 	if (config.apiId !== undefined) newConfig.apiId = config.apiId
 	if (config.apiHash !== undefined) newConfig.apiHash = config.apiHash
+	if (config.fileMaxAgeDays !== undefined) newConfig.fileMaxAgeDays = config.fileMaxAgeDays
 	for (const adapter of adapters) {
 		if (adapter === 'telegraf') {
 			newConfig = { ...newConfig, platform: 'telegram' }

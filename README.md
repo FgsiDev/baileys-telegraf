@@ -52,6 +52,8 @@ import makeWASocket, { TelegrafAdapter } from 'baileys-telegraf'
 //    otomatis, apiRoot default http://localhost:8081.
 //    Sebelum pindah ke local, logout bot dari resmi sekali:
 //    curl https://api.telegram.org/bot<TOKEN>/logOut
+// fileMaxAgeDays: umur maksimal file media server lokal di
+// tg-data (hari, default 1, isi 0 = tidak dibersihkan otomatis).
 // dropPendingUpdates: true = update lama yang
 // belum ke-confirm dibuang pas launch, jadi pesan/perintah lama
 // tidak ke-replay tiap bot restart (default false).

@@ -42,7 +42,7 @@ export class Telegraf {
 }
 
 test('config cuma token + allowedUpdates + dropPendingUpdates + apiRoot + apiId + apiHash, opsi lain dibuang', () => {
-	assert.deepEqual(Object.keys(DEFAULT_CONNECTION_CONFIG).sort(), ['allowedUpdates', 'apiHash', 'apiId', 'apiRoot', 'dropPendingUpdates', 'token'])
+	assert.deepEqual(Object.keys(DEFAULT_CONNECTION_CONFIG).sort(), ['allowedUpdates', 'apiHash', 'apiId', 'apiRoot', 'dropPendingUpdates', 'fileMaxAgeDays', 'token'])
 	assert.equal(DEFAULT_CONNECTION_CONFIG.dropPendingUpdates, false)
 	const a = new TelegrafAdapter({
 		token: 'x',

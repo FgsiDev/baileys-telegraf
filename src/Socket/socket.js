@@ -135,7 +135,7 @@ export const makeSocket = (config, onBot) => {
 			let apiRoot = config.apiRoot
 			if (config.apiId && config.apiHash) {
 				const { ensureLocalBotApi } = await import('../Utils/local-bot-api.js')
-				apiRoot = await ensureLocalBotApi({ apiRoot, apiId: config.apiId, apiHash: config.apiHash })
+				apiRoot = await ensureLocalBotApi({ apiRoot, apiId: config.apiId, apiHash: config.apiHash, fileMaxAgeDays: config.fileMaxAgeDays })
 			}
 			const { Telegraf } = await import('telegraf')
 			bot = new Telegraf(config.token, apiRoot ? { telegram: { apiRoot } } : undefined)

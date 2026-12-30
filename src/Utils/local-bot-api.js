@@ -86,7 +86,13 @@ const downloadBinary = async () => {
 
 // Pastikan Local Bot API Server jalan di port apiRoot.
 // Balikin apiRoot yang dipakai (default http://localhost:8081).
-export const ensureLocalBotApi = async ({ apiRoot, apiId, apiHash }) => {
+// fileMaxAgeDays: umur maksimal file media di tg-data (hari),
+// default 1. Isi 0 = bersih-bersih otomatis mati.
+export const ensureLocalBotApi = async ({ apiRoot, apiId, apiHash, fileMaxAgeDays }) => {
+	const maxAgeMs =
+		fileMaxAgeDays === undefined || fileMaxAgeDays === null || fileMaxAgeDays === ''
+			? 24 * 60 * 60 * 1000
+			: Number(fileMaxAgeDays) * 24 * 60 * 60 * 1000
 	const root = apiRoot || 'http://localhost:8081'
 	let url
 	try {
@@ -128,10 +134,10 @@ export const ensureLocalBotApi = async ({ apiRoot, apiId, apiHash }) => {
 			try {
 				if (!(await portUp(port))) await start()
 				// Bersih-bersih file media >1 hari, cek tiap ~1 jam.
-				if (++ticks % 120 === 0) await cleanupOldFiles()
+				if (++ticks % 120 === 0 && maxAgeMs > 0) await cleanupOldFiles(maxAgeMs)
 			} catch {}
 		}, 30_000)
-		cleanupOldFiles().catch(() => {})
+		if (maxAgeMs > 0) cleanupOldFiles(maxAgeMs).catch(() => {})
 		ensureLocalBotApi.watchdog.unref?.()
 	}
 	return root

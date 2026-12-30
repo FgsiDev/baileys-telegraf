@@ -23,6 +23,7 @@ export class TelegrafAdapter {
 		if (options.apiRoot !== undefined) this.options.apiRoot = options.apiRoot
 		if (options.apiId !== undefined) this.options.apiId = options.apiId
 		if (options.apiHash !== undefined) this.options.apiHash = options.apiHash
+		if (options.fileMaxAgeDays !== undefined) this.options.fileMaxAgeDays = options.fileMaxAgeDays
 	}
 	apply(config = {}) {
 		const out = { platform: 'telegram' }
@@ -32,12 +33,14 @@ export class TelegrafAdapter {
 		const apiRoot = this.options.apiRoot ?? config.apiRoot
 		const apiId = this.options.apiId ?? config.apiId
 		const apiHash = this.options.apiHash ?? config.apiHash
+		const fileMaxAgeDays = this.options.fileMaxAgeDays ?? config.fileMaxAgeDays
 		if (token !== undefined) out.token = token
 		if (allowedUpdates !== undefined) out.allowedUpdates = allowedUpdates
 		if (dropPendingUpdates !== undefined) out.dropPendingUpdates = dropPendingUpdates === true
 		if (apiRoot !== undefined) out.apiRoot = apiRoot
 		if (apiId !== undefined) out.apiId = apiId
 		if (apiHash !== undefined) out.apiHash = apiHash
+		if (fileMaxAgeDays !== undefined) out.fileMaxAgeDays = fileMaxAgeDays
 		return out
 	}
 }

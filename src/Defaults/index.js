@@ -14,7 +14,9 @@ export const DEFAULT_CONNECTION_CONFIG = {
 	dropPendingUpdates: false,
 	apiRoot: '',
 	apiId: '',
-	apiHash: ''
+	apiHash: '',
+	// Umur maksimal file media server lokal (hari), 0 = tidak dibersihkan.
+	fileMaxAgeDays: 1
 }
 
 export const TELEGRAM_LIMITS = {
