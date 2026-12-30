@@ -1,0 +1,89 @@
+// Local Bot API Server otomatis — mode config ke-3:
+//   makeWASocket({ token, apiId, apiHash })
+// Binary telegram-bot-api di-download sendiri (sekali, ./bin) lalu
+// dijalankan --local sebelum bot connect, apiRoot otomatis
+// http://localhost:8081. Limit download file naik dari 20MB
+// (api.telegram.org) jadi tanpa limit, upload sampai 2000MB.
+// Mode lain: token saja = resmi; token + apiRoot = server lokal
+// yang sudah jalan sendiri.
+import { spawn, execFile } from 'child_process'
+import { createWriteStream, existsSync } from 'fs'
+import { mkdir, chmod } from 'fs/promises'
+import { pipeline } from 'stream/promises'
+import path from 'path'
+
+const BIN_DIR = path.resolve('bin')
+const BIN_PATH = path.join(BIN_DIR, 'telegram-bot-api')
+const DATA_DIR = path.resolve('tg-data')
+
+const portUp = async port => {
+	try {
+		await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1500) })
+		return true
+	} catch {
+		return false
+	}
+}
+
+const downloadBinary = async () => {
+	const arch = process.arch === 'arm64' ? 'arm64' : 'amd64'
+	const api = 'https://api.github.com/repos/SwissCore92/telegram-bot-api-bin/releases/latest'
+	const rel = await (await fetch(api)).json()
+	const asset = (rel.assets || []).find(a => a.name.endsWith(`linux-${arch}.tar.gz`))
+	if (!asset) throw new Error(`binary telegram-bot-api linux-${arch} tidak ada`)
+	await mkdir(BIN_DIR, { recursive: true })
+	const tgz = path.join(BIN_DIR, asset.name)
+	const res = await fetch(asset.browser_download_url)
+	if (!res.ok) throw new Error(`download telegram-bot-api gagal: HTTP ${res.status}`)
+	await pipeline(res.body, createWriteStream(tgz))
+	await new Promise((resolve, reject) =>
+		execFile('tar', ['-xzf', tgz, '-C', BIN_DIR], e => (e ? reject(e) : resolve()))
+	)
+	if (!existsSync(BIN_PATH)) {
+		const found = await new Promise(resolve =>
+			execFile('find', [BIN_DIR, '-name', 'telegram-bot-api', '-type', 'f'], (e, out) =>
+				resolve(e ? '' : out.trim().split('\n')[0])
+			)
+		)
+		if (!found) throw new Error('binary telegram-bot-api tidak ketemu habis extract')
+		await new Promise((resolve, reject) =>
+			execFile('cp', [found, BIN_PATH], e => (e ? reject(e) : resolve()))
+		)
+	}
+	await chmod(BIN_PATH, 0o755)
+}
+
+// Pastikan Local Bot API Server jalan di port apiRoot.
+// Balikin apiRoot yang dipakai (default http://localhost:8081).
+export const ensureLocalBotApi = async ({ apiRoot, apiId, apiHash }) => {
+	const root = apiRoot || 'http://localhost:8081'
+	let url
+	try {
+		url = new URL(root)
+	} catch {
+		return root
+	}
+	if (!['localhost', '127.0.0.1'].includes(url.hostname) || !apiId || !apiHash) return root
+	const port = Number(url.port || 8081)
+	if (await portUp(port)) return root
+	if (!existsSync(BIN_PATH)) await downloadBinary()
+	await mkdir(DATA_DIR, { recursive: true })
+	const child = spawn(
+		BIN_PATH,
+		[
+			`--api-id=${apiId}`,
+			`--api-hash=${apiHash}`,
+			'--local',
+			`--http-port=${port}`,
+			'--http-ip-address=127.0.0.1',
+			`--dir=${DATA_DIR}`
+		],
+		{ detached: true, stdio: 'ignore' }
+	)
+	child.unref()
+	for (let i = 0; i < 30; i++) {
+		if (await portUp(port)) return root
+		await new Promise(r => setTimeout(r, 500))
+	}
+	throw new Error('Local Bot API Server tidak naik dalam 15 detik, cek apiId/apiHash')
+}

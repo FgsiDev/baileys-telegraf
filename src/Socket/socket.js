@@ -129,8 +129,16 @@ export const makeSocket = (config, onBot) => {
 		if (launched) return bot
 		if (!bot) {
 			if (!config.token) throw new Error('token kosong: new TelegrafAdapter({ token })')
+			// 3 mode: token saja = resmi; +apiRoot = server lokal
+			// sudah jalan; +apiId/apiHash = server lokal di-download
+			// + dijalankan otomatis, apiRoot default localhost:8081.
+			let apiRoot = config.apiRoot
+			if (config.apiId && config.apiHash) {
+				const { ensureLocalBotApi } = await import('../Utils/local-bot-api.js')
+				apiRoot = await ensureLocalBotApi({ apiRoot, apiId: config.apiId, apiHash: config.apiHash })
+			}
 			const { Telegraf } = await import('telegraf')
-			bot = new Telegraf(config.token)
+			bot = new Telegraf(config.token, apiRoot ? { telegram: { apiRoot } } : undefined)
 		}
 		if (onBot) onBot(bot, sock)
 		me = await telegram().getMe().catch(() => null)

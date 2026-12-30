@@ -43,7 +43,16 @@ import makeWASocket, { TelegrafAdapter } from 'baileys-telegraf'
 
 // Repo ini tersendiri, pisah dari Baileys WhatsApp: adapter tidak
 // wajib, token langsung bisa. Config cuma token + allowedUpdates +
-// dropPendingUpdates. dropPendingUpdates: true = update lama yang
+// dropPendingUpdates + apiRoot + apiId + apiHash. 3 mode jalur:
+// 1. token saja = api.telegram.org resmi (download file <=20MB)
+// 2. token + apiRoot 'http://localhost:8081' = Local Bot API
+//    Server yang sudah kamu jalankan sendiri (file >20MB bisa)
+// 3. token + apiId + apiHash (dari my.telegram.org) = library
+//    download binary telegram-bot-api + jalanin server lokalnya
+//    otomatis, apiRoot default http://localhost:8081.
+//    Sebelum pindah ke local, logout bot dari resmi sekali:
+//    curl https://api.telegram.org/bot<TOKEN>/logOut
+// dropPendingUpdates: true = update lama yang
 // belum ke-confirm dibuang pas launch, jadi pesan/perintah lama
 // tidak ke-replay tiap bot restart (default false).
 const conn = makeWASocket({ token: process.env.BOT_TOKEN, dropPendingUpdates: true })

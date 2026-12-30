@@ -10,6 +10,15 @@ export const downloadMediaMessage = async (message, type = 'buffer', _options = 
 	const inner = Object.values(message?.message || {})[0] || {}
 	const fileId = inner.url
 	if (!fileId || !telegram) return null
+	// Local Bot API Server (--local): file_path = path absolut di disk
+	// server yang sama, baca langsung tanpa HTTP. Server resmi:
+	// file_path relatif, ambil lewat getFileLink seperti biasa.
+	const file = await telegram.getFile(fileId).catch(() => null)
+	if (file?.file_path?.startsWith('/')) {
+		const { readFile } = await import('fs/promises')
+		const buf = await readFile(file.file_path).catch(() => null)
+		if (buf) return type === 'stream' ? Readable.from(buf) : buf
+	}
 	const link = await telegram.getFileLink(fileId)
 	const res = await fetch(link)
 	const buf = Buffer.from(await res.arrayBuffer())

@@ -1,4 +1,7 @@
-// Config adapter cuma token + allowedUpdates + dropPendingUpdates
+// Config adapter cuma token + allowedUpdates + dropPendingUpdates +
+// apiRoot + apiId + apiHash. 3 mode: token saja = resmi;
+// +apiRoot = server lokal sudah jalan; +apiId/apiHash = server
+// lokal di-download + dijalankan otomatis (file >20MB bisa).
 // (dropPendingUpdates: true = update lama yang belum ke-confirm
 // dibuang pas launch, jadi pesan lama tidak ke-replay tiap restart).
 export const DEFAULT_CONNECTION_CONFIG = {
@@ -8,7 +11,10 @@ export const DEFAULT_CONNECTION_CONFIG = {
 		'callback_query', 'my_chat_member', 'chat_member', 'chat_join_request',
 		'message_reaction', 'message_reaction_count', 'poll', 'poll_answer'
 	],
-	dropPendingUpdates: false
+	dropPendingUpdates: false,
+	apiRoot: '',
+	apiId: '',
+	apiHash: ''
 }
 
 export const TELEGRAM_LIMITS = {
